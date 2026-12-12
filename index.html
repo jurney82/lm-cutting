@@ -3,266 +3,387 @@
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <title>LM 가이드 레일 절단 최적화 v8.1</title>
+  <meta name="theme-color" content="#0ea5e9"/>
+  <title>레일 절단 · 작업 요청서 v9</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <style>
     *{box-sizing:border-box;margin:0;padding:0;}
-    body{background:#f1f5f9;}
-    input[type=number]::-webkit-inner-spin-button,
-    input[type=number]::-webkit-outer-spin-button{opacity:1;}
-    .print-only{display:none;}
-    .print-flex{display:none;}
+    body{background:#f0f9ff;-webkit-text-size-adjust:100%;}
+    button{cursor:pointer;font-family:inherit;}
+    textarea:focus,input:focus{border-color:#0ea5e9!important;}
+    #pages{position:fixed;left:-10000px;top:0;}
+    #pages .a4{margin-bottom:20px;}
+    @page{size:A4;margin:0;}
     @media print{
-      .no-print{display:none!important;}
-      .print-only{display:block!important;}
-      .print-flex{display:flex!important;}
       body{background:white;}
+      .app,#pw-screen{display:none!important;}
+      #pages{position:static;left:0;}
+      #pages .a4{margin:0;page-break-after:always;break-after:page;}
+      #pages .a4:last-child{page-break-after:auto;break-after:auto;}
       *{-webkit-print-color-adjust:exact;print-color-adjust:exact;}
-      /* 현장 가독성: 절단 바 확대 */
-      .p-patnum{width:34px!important;height:34px!important;font-size:16px!important;
-        background:white!important;color:#000!important;border:2.5px solid #000!important;}
-      .p-count{font-size:18px!important;color:#000!important;}
-      .p-rem{font-size:15px!important;color:#000!important;}
-      .p-verify td,.p-verify th{font-size:13px!important;padding:7px 10px!important;}
-      .p-pattern-row{page-break-inside:avoid;border-bottom:1.5px solid #000!important;}
-      .p-spec-section{page-break-inside:avoid;}
     }
+    #pw-screen{position:fixed;inset:0;background:linear-gradient(160deg,#e0f2fe,#bae6fd);display:flex;align-items:center;justify-content:center;z-index:9999;}
+    #pw-screen.hidden{display:none;}
+    .pw-box{background:white;border-radius:16px;padding:32px 28px;text-align:center;box-shadow:0 10px 30px rgba(3,105,161,.18);width:300px;font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif;}
+    .pw-title{color:#0369a1;font-size:18px;font-weight:900;margin-bottom:4px;}
+    .pw-sub{color:#64748b;font-size:12px;margin-bottom:20px;}
+    .pw-input{width:100%;padding:11px;border-radius:9px;border:2px solid #bae6fd;font-size:18px;text-align:center;letter-spacing:6px;outline:none;margin-bottom:10px;}
+    .pw-btn{width:100%;padding:11px;border:none;border-radius:9px;background:#0ea5e9;color:white;font-size:15px;font-weight:800;}
+    .pw-error{color:#ef4444;font-size:12px;font-weight:600;min-height:18px;margin-top:8px;}
+    #root{display:none;}
   </style>
 </head>
 <body>
-
-  <style>
-    #pw-screen{
-      position:fixed;inset:0;background:#0f172a;
-      display:flex;align-items:center;justify-content:center;
-      z-index:9999;flex-direction:column;gap:16px;
-    }
-    #pw-screen.hidden{display:none;}
-    .pw-box{background:#1e293b;border-radius:12px;padding:36px 40px;
-      text-align:center;box-shadow:0 8px 32px rgba(0,0,0,0.5);min-width:300px;}
-    .pw-title{color:white;font-size:17px;font-weight:800;margin-bottom:4px;letter-spacing:-0.5px;}
-    .pw-sub{color:#64748b;font-size:12px;margin-bottom:24px;}
-    .pw-input{width:100%;padding:10px 14px;border-radius:7px;border:2px solid #334155;
-      background:#0f172a;color:white;font-size:15px;text-align:center;
-      letter-spacing:4px;outline:none;margin-bottom:12px;}
-    .pw-input:focus{border-color:#38bdf8;}
-    .pw-btn{width:100%;padding:10px;border:none;border-radius:7px;
-      background:#38bdf8;color:#0f172a;font-size:14px;font-weight:800;
-      cursor:pointer;transition:background 0.15s;}
-    .pw-btn:hover{background:#7dd3fc;}
-    .pw-error{color:#f87171;font-size:12px;font-weight:600;min-height:18px;}
-    #root{display:none;}
-  </style>
-
   <div id="pw-screen">
     <div class="pw-box">
-      <div class="pw-title">LM 가이드 레일 절단 최적화</div>
-      <div class="pw-sub">태광베어링 | 접근 비밀번호를 입력하세요</div>
-      <input id="pw-input" class="pw-input" type="password" placeholder="••••••"
-        maxlength="20" onkeydown="if(event.key==='Enter')checkPw()"/>
+      <div class="pw-title">레일 절단 · 작업 요청서</div>
+      <div class="pw-sub">태광베어링 | 비밀번호를 입력하세요</div>
+      <input id="pw-input" class="pw-input" type="password" inputmode="numeric" maxlength="20" onkeydown="if(event.key==='Enter')checkPw()"/>
       <button class="pw-btn" onclick="checkPw()">확인</button>
       <div id="pw-error" class="pw-error"></div>
     </div>
   </div>
-
   <script>
-    // 비밀번호 해시 (SHA-256) — 원본 비밀번호는 소스에 없음
-    const PW_HASH = 'cb7593a6adb4b6339f9b0d794acc8903819db9e7c57624a3f0961d085b231999';
-
-    async function hashStr(str){
-      const buf = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(str));
-      return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('');
-    }
-
+    const PW_HASH='cb7593a6adb4b6339f9b0d794acc8903819db9e7c57624a3f0961d085b231999';
+    async function hashStr(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return Array.from(new Uint8Array(b)).map(x=>x.toString(16).padStart(2,'0')).join('');}
+    function unlock(){document.getElementById('pw-screen').classList.add('hidden');document.getElementById('root').style.display='block';}
     async function checkPw(){
-      const val = document.getElementById('pw-input').value;
-      const h = await hashStr(val);
-      if(h === PW_HASH){
-        document.getElementById('pw-screen').classList.add('hidden');
-        document.getElementById('root').style.display='block';
-        sessionStorage.setItem('lm_auth','1');
-      } else {
-        document.getElementById('pw-error').textContent='비밀번호가 틀렸습니다.';
-        document.getElementById('pw-input').value='';
-        document.getElementById('pw-input').focus();
-      }
+      const v=document.getElementById('pw-input').value;
+      if(await hashStr(v)===PW_HASH){unlock();try{localStorage.setItem('lm_auth','1');}catch(e){}}
+      else{document.getElementById('pw-error').textContent='비밀번호가 틀렸습니다.';document.getElementById('pw-input').value='';}
     }
-
-    // 세션 유지 (새로고침해도 재입력 불필요)
-    if(sessionStorage.getItem('lm_auth')==='1'){
-      document.addEventListener('DOMContentLoaded',()=>{
-        document.getElementById('pw-screen').classList.add('hidden');
-        document.getElementById('root').style.display='block';
-      });
-    }
+    try{if(localStorage.getItem('lm_auth')==='1'||sessionStorage.getItem('lm_auth')==='1')document.addEventListener('DOMContentLoaded',unlock);}catch(e){}
   </script>
 
   <div id="root"></div>
-  <script type="text/babel">
-    const { useState, useRef, useEffect } = React;
+  <script>
+// ═══ LM 레일 절단 계산 로직 (v9) ═══════════════════════════════
+// 순수 함수만 — 화면(React)과 분리
 
-// ── 피치 DB ──────────────────────────────────────────────
 const PITCH_DB = {
-  HSR:  { 15:60,20:60,25:60,30:80,35:80,45:105,55:120,65:150 },
-  SR:   { 15:60,20:60,25:60,30:80,35:80 },
-  SHS:  { 15:60,20:60,25:60,30:80,35:80,45:105,55:120 },
-  // SRS: W(와이드) 타입 통합 — 표기: SRS15W (구 SRSW15W)
-  SRS:  { 9:20,12:25,15:40,'9W':30,'12W':40,'15W':40 },
-  SRSW: { '9W':30,'12W':40,'15W':40 }, // 구버전 저장 데이터 호환용
+  HSR: { 15:60, 20:60, 25:60, 30:80, 35:80, 45:105, 55:120, 65:150 },
+  SR:  { 15:60, 20:60, 25:60, 30:80, 35:80 },
+  SHS: { 15:60, 20:60, 25:60, 30:80, 35:80, 45:105, 55:120 },
+  SRS: { 9:20, 12:25, 15:40, '9W':30, '12W':40, '15W':40 },
 };
-const SPEC_NUMS = {
-  HSR: [15,20,25,30,35,45,55,65],
-  SR:  [15,20,25,30,35],
-  SHS: [15,20,25,30,35,45,55],
-  SRS: [9,12,15,'9W','12W','15W'],
-};
-const SERIES_COLORS = { HSR:'#0369a1',SR:'#0891b2',SHS:'#0d9488',SRS:'#6d28d9',SRSW:'#6d28d9' };
+const RAW_STD = [3000, 4000];          // HSR·SR·SHS 원장
+const RAW_SRS = [1600, 1430, 1420, 2000]; // SRS 원장
+const INHOUSE_MAX = 45;                // 사내 절단 최대 사이즈
 
-// ── 원자재 표준 길이 ──
-// HSR·SR·SHS: 3000/4000 원장 | SRS 계열: 1600/1430/1420 원장
-const STD_LENGTHS = [3000,4000];
-const SRS_STD_LENGTHS = [1600,1430,1420];
-const isSRS = s => s==='SRS'||s==='SRSW';
-
-// 구버전(SRSW 시리즈) 데이터 → SRS 시리즈로 정규화 (예: SRSW+15W → SRS+15W = SRS15W)
-const normSpec  = it => (it&&it.series==='SRSW') ? {...it,series:'SRS'} : it;
-const normSpecs = arr => (Array.isArray(arr)?arr:[]).map(normSpec);
-
-// 절단 요구별 색상 팔레트
-const PALETTE = [
-  '#2563eb','#dc2626','#7c3aed','#0891b2',
-  '#d97706','#059669','#ea580c','#db2777',
-  '#4f46e5','#0f766e','#65a30d','#9333ea',
-];
-
-const uid  = () => Math.random().toString(36).slice(2,8);
-const today= () => new Date().toISOString().slice(0,10).replace(/-/g,'');
-const n    = v => parseFloat(v)||0;
-const ni   = v => parseInt(v)||0;
-const MAX_CUT = 50;
-
-// ── G값 피치 검증 ────────────────────────────────────────
-// 반환: null(피치DB없음) | {ok,holes,pitch,suggestions?}
-function validateG(series, number, cutLength, frontG, backG) {
-  const pitch = PITCH_DB[series]?.[number];
-  if (!pitch || !cutLength) return null;
-  const cL=n(cutLength), fG=n(frontG), bG=n(backG);
-  const net = cL - fG - bG;
-  if (net <= 0) return { ok:false, pitch, error:'G값 합이 절단길이 초과', suggestions:[] };
-  const exactHoles = net / pitch;
-  const roundH = Math.round(exactHoles);
-  // 0.5mm 이하 오차면 OK
-  if (Math.abs(net - roundH * pitch) <= 0.5) {
-    return { ok:true, pitch, holes:roundH };
-  }
-  // 오류: 전후 홀수 기준 대칭 G값 제안
-  const suggestions = [];
-  for (const h of [Math.floor(exactHoles), Math.ceil(exactHoles)]) {
-    if (h < 1) continue;
-    const rem = cL - h * pitch;
-    if (rem < 0) continue;
-    const gSym = rem / 2;
-    suggestions.push({ holes:h, gSym:gSym.toFixed(1) });
-  }
-  return { ok:false, pitch, holes:exactHoles.toFixed(2), net:net.toFixed(1), suggestions };
+// 레일규격 정보 (SSR → SR 레일 공용)
+function specInfo(series, size, wide) {
+  const ser = series === 'SSR' ? 'SR' : series;
+  const isSRS = ser === 'SRS';
+  const w = isSRS && !!wide;
+  const key = ser + size + (w ? 'W' : '');
+  const pitch = (PITCH_DB[ser] || {})[w ? size + 'W' : Number(size)] || null;
+  return { ser, size: Number(size), wide: w, key, pitch, isSRS };
 }
 
-// ── FFD 최적화 ───────────────────────────────────────────
-// stdLength: HSR·SR·SHS 자동배정 원장 | srsLength: SRS 계열 자동배정 원장
-function optimize(rawMats, cutReqs, kerf, minRemainder, stdLength, srsLength) {
-  const k=n(kerf), stdL=n(stdLength)||3000, srsL=n(srsLength)||1600;
-  const cuts=[];
-  cutReqs.forEach((req,ri)=>{
-    for(let p=0;p<(ni(req.qty)||1);p++){
-      cuts.push({...req,cutLen:n(req.cutLength),reqIdx:ri,piece:p+1,
-        specKey:`${req.series}${req.number}`});
+// 악성재고 기준 (미만이면 악성)
+function badLimit(spec) {
+  if (spec.isSRS) return 60;
+  if (spec.size <= 20) return 100;
+  if (spec.size <= 35) return 120;
+  return 160;
+}
+
+const r1 = v => Math.round(v * 10) / 10;
+const fmt = v => String(r1(v)).replace(/\.0$/, '');
+
+// 대칭 G 후보 중 기준 이상 최소값
+function symG(len, p, floor) {
+  const r = ((len % p) + p) % p;
+  const c = [r / 2, (r + p) / 2];
+  const th = Math.max(floor || 0, p / 4);
+  const g = c.find(x => x >= th - 1e-9);
+  return g === undefined ? c[1] : g;
+}
+const rawG = (L, p) => symG(L, p, 10);
+
+function norm(s) {
+  return String(s).toUpperCase()
+    .replace(/（/g, '(').replace(/）/g, ')').replace(/：/g, ':')
+    .replace(/／/g, '/').replace(/[×＊]/g, 'X').replace(/\t/g, ' ');
+}
+
+const MODEL_RE = /(HSR|SSR|SHS|SRS|SR)\s?(\d{1,2})([A-Z][A-Z0-9]*)?/;
+
+// 주문 1줄 인식
+function parseOrderLine(raw) {
+  const t = norm(raw).trim();
+  if (!t) return null;
+  const m = t.match(MODEL_RE);
+  if (!m) return { raw: raw.trim(), kind: 'skip' };
+  const suffix = m[3] || '';
+  const spec = specInfo(m[1], m[2], m[1] === 'SRS' && suffix.startsWith('W'));
+  const model = m[1] + m[2] + suffix;
+  const rest = t.slice(m.index + m[0].length);
+
+  // 길이: 숫자+L/MM 우선, 없으면 50 이상 첫 숫자
+  let lm = rest.match(/(\d{2,5}(?:\.\d+)?)\s*(L|MM)\s*(T)?/);
+  if (!lm) {
+    const any = rest.match(/(\d{2,5}(?:\.\d+)?)/);
+    if (any && Number(any[1]) >= 50) lm = [any[0], any[1], '', ''];
+  }
+  if (!lm) return { raw: raw.trim(), kind: 'item', model, spec, error: '길이를 찾지 못함' };
+  const len = Number(lm[1]);
+  const T = !!lm[3];
+  const rest2 = rest.slice(rest.indexOf(lm[0]) + lm[0].length);
+
+  // G: 앞/뒤 (슬래시)
+  const gm = rest2.match(/G?\s*[:=]?\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/);
+  let fG = null, bG = null, rest3 = rest2;
+  if (gm) {
+    fG = Number(gm[1]); bG = Number(gm[2]);
+    rest3 = rest2.slice(rest2.indexOf(gm[0]) + gm[0].length);
+  }
+  // 수량
+  let qty = 1;
+  const qm = rest3.match(/(\d+)\s*(EA|개|PCS|본|EA\.)/) ||
+             rest3.match(/[X\*\-]\s*(\d+)/) ||
+             rest3.match(/(\d+)\s*$/);
+  if (qm) qty = Math.max(1, Number(qm[1]));
+
+  return { raw: raw.trim(), kind: 'item', model, spec, len, T, fG, bG, gGiven: gm != null, qty };
+}
+
+// 주문 항목 검증 → status: ok | warn | out(계획 제외) | err
+function checkItem(it) {
+  if (it.error) return { ...it, status: 'err', msg: it.error };
+  const sp = it.spec;
+  const maxRaw = sp.isSRS ? Math.max(...RAW_SRS) : Math.max(...RAW_STD);
+  let o = { ...it };
+  if (!o.gGiven && sp.pitch) {
+    const g = symG(o.len, sp.pitch, 0);
+    o.fG = g; o.bG = g; o.gAssumed = true;
+  }
+  if (o.T) return { ...o, status: 'out', msg: '연결가공 — 절단 계획 제외(수동)' };
+  if (!sp.isSRS && sp.size > INHOUSE_MAX) return { ...o, status: 'out', msg: '사내 절단 불가(55번 이상)' };
+  if (!sp.pitch) return { ...o, status: 'out', msg: '피치 정보 없음 — 계획 제외' };
+  if (o.len > maxRaw) return { ...o, status: 'out', msg: `원장(${maxRaw}L)보다 김 — 연결가공 필요` };
+  const p = sp.pitch;
+  const net = o.len - o.fG - o.bG;
+  const nh = Math.round(net / p) + 1;
+  if (net < 0 || Math.abs(net - (nh - 1) * p) > 0.5) {
+    const g = symG(o.len, p, 0);
+    return { ...o, status: 'err', msg: `G값이 피치(${p})와 안 맞음 — 대칭이면 ${fmt(g)}/${fmt(g)}` };
+  }
+  o.holes = nh;
+  if (o.gAssumed) return { ...o, status: 'warn', msg: `G 미기재 → ${fmt(o.fG)}/${fmt(o.bG)}로 계산 (확인 필요)` };
+  return { ...o, status: 'ok', msg: '' };
+}
+
+// 자투리 1줄 인식: HSR25-1990L(40/30) [x2]
+const STOCK_RE = /(HSR|SSR|SHS|SRS|SR)\s?(\d{1,2})(W)?[A-Z0-9]*?\s*[-+\s]\s*(\d{2,5}(?:\.\d+)?)\s*L?\s*(T)?\s*\(\s*(?:G\s*:?\s*)?(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*\)/;
+function parseStockLine(raw) {
+  const t = norm(raw).trim();
+  if (!t) return null;
+  const m = t.match(STOCK_RE);
+  if (!m) return { raw: raw.trim(), ok: false, msg: '형식: HSR25-1990L(40/30)' };
+  const spec = specInfo(m[1], m[2], !!m[3]);
+  const len = Number(m[4]), f = Number(m[6]), b = Number(m[7]);
+  const after = t.slice(m.index + m[0].length);
+  const qm = after.match(/X\s*(\d+)/) || after.match(/(\d+)\s*(EA|개|본)/);
+  const qty = qm ? Math.max(1, Number(qm[1])) : 1;
+  if (!spec.pitch) return { raw: raw.trim(), ok: false, msg: '피치 정보 없음' };
+  const net = len - f - b, H = Math.round(net / spec.pitch) + 1;
+  if (net < 0 || Math.abs(net - (H - 1) * spec.pitch) > 0.5)
+    return { raw: raw.trim(), ok: false, msg: `G값이 피치(${spec.pitch})와 안 맞음` };
+  return { raw: raw.trim(), ok: true, spec, len, f, b, qty, label: `${spec.key}-${fmt(len)}L(${fmt(f)}/${fmt(b)})` };
+}
+
+// ── 피치(구멍) 기준 배치 ─────────────────────────────────
+function mkBar(src, L, f, b, p, label) {
+  const H = Math.round((L - f - b) / p) + 1;
+  return { src, L, f, b, p, H, label, pieces: [], end: 0, lastHole: -1 };
+}
+const holeX = (bar, k) => bar.f + k * bar.p;
+
+// trimOK: 끝단을 잘라낼 때 너무 얇게(0 초과 minTrim 미만) 자르는 건 불가. 원장은 실제 G 여유가 있어 허용.
+function trimOK(trim, src, minTrim) {
+  if (trim < -0.01) return false;
+  if (src === 'raw') return true;
+  return trim < 0.01 || trim >= minTrim - 0.01;
+}
+
+function tryPlace(bar, holes, a, b, minTrim) {
+  const empty = bar.pieces.length === 0;
+  const k0 = empty ? 0 : bar.lastHole + 1;
+  for (let k = k0; k <= k0 + 1; k++) {
+    const kl = k + holes - 1;
+    if (kl > bar.H - 1) break;
+    const start = holeX(bar, k) - a;
+    if (empty) {
+      if (start < -0.01) continue;
+      if (!trimOK(start, bar.src, minTrim)) continue;
+    } else if (start < bar.end - 0.01) continue;
+    const end = holeX(bar, kl) + b;
+    if (end > bar.L + 0.01) continue;
+    if (kl === bar.H - 1 && !trimOK(bar.L - end, bar.src, minTrim)) continue;
+    return { k, kl, start, end, skipped: k - k0, leftHoles: bar.H - 1 - kl };
+  }
+  return null;
+}
+
+function bestOn(bar, pc, minTrim) {
+  const ors = [[pc.fG, pc.bG, false]];
+  if (pc.fG !== pc.bG) ors.push([pc.bG, pc.fG, true]);
+  let best = null;
+  for (const [a, b, flip] of ors) {
+    const r = tryPlace(bar, pc.holes, a, b, minTrim);
+    if (!r) continue;
+    const cand = { ...r, a, b, flip };
+    if (!best || cand.skipped < best.skipped ||
+        (cand.skipped === best.skipped && cand.leftHoles < best.leftHoles)) best = cand;
+  }
+  return best;
+}
+
+function applyPlace(bar, pc, r) {
+  bar.pieces.push({ ...pc, a: r.a, b: r.b, flip: r.flip, start: r.start, end: r.end });
+  bar.end = r.end; bar.lastHole = r.kl;
+}
+
+// 한 레일규격 계획. rawMode: 'auto' | 길이(number)
+function planSpec(spec, items, stocks, rawMode, rawGOverride, minTrim) {
+  const p = spec.pitch;
+  const pieces = [];
+  items.forEach(it => { for (let i = 0; i < it.qty; i++) pieces.push({ line: it.line, len: it.len, fG: it.fG, bG: it.bG, holes: it.holes, model: it.model }); });
+  pieces.sort((x, y) => y.len - x.len);
+
+  const bars = [];
+  stocks.forEach(s => { for (let i = 0; i < s.qty; i++) bars.push(mkBar('stock', s.len, s.f, s.b, p, s.label)); });
+
+  const autoList = spec.isSRS ? [1600, 2000] : [3000, 4000];
+  const rawList = rawMode === 'auto' ? autoList : [Number(rawMode)];
+  const failed = [];
+
+  pieces.forEach(pc => {
+    let best = null, bestBar = null;
+    for (const bar of bars) {
+      const r = bestOn(bar, pc, minTrim);
+      if (!r) continue;
+      const rank = [bar.src === 'stock' ? 0 : 1, r.skipped, r.leftHoles];
+      if (!best || cmp(rank, best.rank) < 0) { best = { ...r, rank }; bestBar = bar; }
     }
-  });
-  cuts.sort((a,b)=>b.cutLen-a.cutLen);
-
-  const bins=rawMats.map(rm=>{
-    const eff=n(rm.length)-n(rm.frontG)-n(rm.backG);
-    return{...rm,id:rm.id||uid(),effectiveLength:eff,remaining:eff,
-      assignments:[],specKey:`${rm.series}${rm.number}`,autoAdded:false};
-  });
-  const tooLong=[];
-
-  cuts.forEach(cut=>{
-    const need=cut.cutLen+k;
-    let assigned=false;
-    for(const bin of bins){
-      if(bin.specKey!==cut.specKey) continue;
-      if(bin.remaining>=need-0.001){
-        bin.assignments.push({...cut,need});
-        bin.remaining=Math.max(0,bin.remaining-need);
-        assigned=true; break;
+    if (!best) {
+      for (const L of rawList) {
+        const g = rawGOverride != null && rawGOverride !== '' ? Number(rawGOverride) : rawG(L, p);
+        const nb = mkBar('raw', L, g, g, p, `원장 ${L}L`);
+        const r = bestOn(nb, pc, minTrim);
+        if (r) { bars.push(nb); best = r; bestBar = nb; break; }
       }
     }
-    if(!assigned){
-      // 규격 계열별 자동배정 원장 길이 (SRS 계열은 1600/1430/1420 중 설정값)
-      const capL=isSRS(cut.series)?srsL:stdL;
-      if(need>capL){tooLong.push({...cut,capL});return;}
-      const nb={id:uid(),series:cut.series,number:cut.number,
-        length:capL,frontG:0,backG:0,effectiveLength:capL,
-        remaining:capL-need,assignments:[{...cut,need}],
-        specKey:cut.specKey,autoAdded:true};
-      bins.push(nb);
-    }
+    if (!best) { failed.push(pc); return; }
+    applyPlace(bestBar, pc, best);
   });
-  return{bins,tooLong};
+
+  const used = bars.filter(b => b.pieces.length > 0);
+  const remainders = [], scraps = [];
+  used.forEach(bar => {
+    bar.pieces.sort((x, y) => x.start - y.start);
+    const segs = [];
+    let cur = 0;
+    bar.pieces.forEach(pc => { if (pc.start - cur > 0.5) segs.push([cur, pc.start]); cur = pc.end; });
+    if (bar.L - cur > 0.5) segs.push([cur, bar.L]);
+    bar.segs = segs.map(([s, e]) => {
+      const hs = [];
+      for (let k = 0; k < bar.H; k++) { const x = holeX(bar, k); if (x > s + 0.01 && x < e - 0.01) hs.push(x); }
+      const len = e - s;
+      if (hs.length === 0) { const sc = { s, e, len, kind: 'scrap' }; scraps.push({ spec: spec.key, len }); return sc; }
+      const f = hs[0] - s, b = e - hs[hs.length - 1];
+      const label = `${spec.key}-${fmt(len)}L(${fmt(f)}/${fmt(b)})`;
+      const bad = len < badLimit(spec);
+      remainders.push({ label, len, bad });
+      return { s, e, len, kind: bad ? 'bad' : 'rem', label };
+    });
+  });
+
+  const rawCount = {};
+  used.filter(b => b.src === 'raw').forEach(b => { rawCount[b.L] = (rawCount[b.L] || 0) + 1; });
+  const stockUsed = used.filter(b => b.src === 'stock').map(b => b.label);
+  return { spec, bars: used, failed, rawCount, stockUsed, remainders, scraps,
+    rawTotal: Object.values(rawCount).reduce((s, v) => s + v, 0),
+    badCount: remainders.filter(r => r.bad).length };
+}
+function cmp(a, b) { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i]; return 0; }
+
+// 전체 계획
+function buildPlan(items, stockLines, rawCfg, minTrim) {
+  const groups = {};
+  items.forEach(it => {
+    if (it.status !== 'ok' && it.status !== 'warn') return;
+    (groups[it.spec.key] = groups[it.spec.key] || { spec: it.spec, items: [], stocks: [] }).items.push(it);
+  });
+  stockLines.filter(s => s && s.ok).forEach(s => { if (groups[s.spec.key]) groups[s.spec.key].stocks.push(s); });
+  return Object.values(groups).map(g => {
+    const cfg = rawCfg[g.spec.key] || {};
+    const mode = cfg.mode || 'auto';
+    const plan = planSpec(g.spec, g.items, g.stocks, mode, cfg.g, minTrim);
+    const modes = ['auto', ...(g.spec.isSRS ? RAW_SRS : RAW_STD)];
+    plan.compare = modes.map(md => {
+      const r = md === mode ? plan : planSpec(g.spec, g.items, g.stocks, md, cfg.g, minTrim);
+      return { mode: md, rawTotal: r.rawTotal, rawCount: r.rawCount, bad: r.badCount, failed: r.failed.length };
+    });
+    plan.mode = mode;
+    return plan;
+  });
 }
 
-// 동일 패턴 그룹핑
-function groupPatterns(bins){
-  const groups=[];
-  bins.forEach(bin=>{
-    const sig=`${bin.specKey}|${bin.length}|`+
-      bin.assignments.map(a=>`${a.series}${a.number}-${a.cutLen}-${a.frontG}-${a.backG}`).join('|');
-    const ex=groups.find(g=>g.sig===sig);
-    if(ex) ex.count++;
-    else groups.push({sig,bin,count:1,autoAdded:bin.autoAdded});
-  });
-  return groups;
+function rawCountText(rc) {
+  return Object.entries(rc).map(([L, c]) => `원장 ${L}L×${c}`).join(', ');
 }
 
-// 절단 요구별 색상 맵
-function buildColorMap(cutReqs){
-  const map={};
-  cutReqs.forEach((cr,i)=>{
-    const key=`${cr.series}${cr.number}-${cr.cutLength}`;
-    if(!map[key]) map[key]=PALETTE[Object.keys(map).length%PALETTE.length];
-  });
-  return map;
-}
+if (typeof module !== 'undefined') module.exports = { parseOrderLine, checkItem, parseStockLine, buildPlan, planSpec, specInfo, symG, rawG, fmt, badLimit };
 
-// ── SpecGrid ─────────────────────────────────────────────
-function SpecGrid({selected,onSelect}){
-  return(
-    <div style={{background:'white',border:'1px solid #e2e8f0',borderRadius:8,padding:'8px 10px',marginBottom:8}}>
-      {Object.entries(SPEC_NUMS).map(([series,nums])=>{
-        const col=SERIES_COLORS[series];
-        const isSel=selected.series===series;
-        return(
-          <div key={series} style={{display:'flex',alignItems:'center',marginBottom:4,gap:4}}>
-            <span style={{width:44,fontSize:11,fontWeight:800,color:isSel?col:'#94a3b8',fontFamily:'monospace',flexShrink:0}}>
-              {series}
-            </span>
-            <div style={{display:'flex',flexWrap:'wrap',gap:3}}>
-              {nums.map(num=>{
-                const sel=isSel&&String(selected.number)===String(num);
-                return(
-                  <button key={num} onClick={()=>onSelect(series,String(num))} style={{
-                    padding:'3px 9px',fontSize:12,fontWeight:sel?800:500,borderRadius:5,cursor:'pointer',
-                    border:sel?`2px solid ${col}`:'1.5px solid #e2e8f0',
-                    background:sel?col:'white',color:sel?'white':'#334155',
-                    boxShadow:sel?`0 1px 5px ${col}44`:'none',transition:'all 0.1s',
-                  }}>{num}</button>
-                );
-              })}
-            </div>
+  </script>
+  <script type="text/babel" data-presets="react">
+const { useState, useEffect, useMemo, useRef } = React;
+
+const PALETTE = ['#0284c7','#dc2626','#7c3aed','#059669','#d97706','#db2777','#0891b2','#4f46e5','#65a30d','#ea580c','#0f766e','#9333ea'];
+const todayISO = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+const ymd = iso => iso ? iso.slice(2).replace(/-/g, '.') : '';
+const uid = () => Math.random().toString(36).slice(2, 8);
+const safeName = s => String(s || '').replace(/[^0-9A-Za-z가-힣ㄱ-ㅎㅏ-ㅣ _.\-]/g, '').trim();
+const itemText = it => `${it.model}+${fmt(it.len)}L${it.T ? 'T' : ''}(G:${it.fG != null ? fmt(it.fG) : '?'}/${it.bG != null ? fmt(it.bG) : '?'})`;
+
+const EMPTY_INFO = { customer: '', requester: '', orderDate: todayISO(), dueDate: '', orderNote: '', clientNote: '' };
+const SAMPLE = 'SHS25LC2SS+625L(G:20/5) 1EA\nSHS25LC2SS+1080L(G:20/40) 1EA\nSHS25LC2SS+1190L(G:20/30) 1EA';
+
+const C = { sky: '#0ea5e9', skyD: '#0369a1', skyL: '#e0f2fe', bg: '#f0f9ff', ink: '#0f172a', sub: '#64748b', line: '#cfe8f7' };
+const card = { background: 'white', borderRadius: 12, padding: '14px 14px', marginBottom: 12, border: `1px solid ${C.line}`, boxShadow: '0 1px 3px rgba(14,165,233,0.06)' };
+const h2 = { fontSize: 14, fontWeight: 800, color: C.skyD, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 };
+const inp = { width: '100%', border: `1.5px solid ${C.line}`, borderRadius: 8, padding: '9px 10px', fontSize: 15, outline: 'none', fontFamily: 'inherit', background: 'white' };
+const lbl = { fontSize: 12, fontWeight: 700, color: C.sub, marginBottom: 4, display: 'block' };
+const chip = (bg, fg) => ({ display: 'inline-block', background: bg, color: fg, fontSize: 11, fontWeight: 700, borderRadius: 5, padding: '2px 7px', whiteSpace: 'nowrap' });
+const STATUS = { ok: ['#dcfce7', '#166534', '정상'], warn: ['#fef3c7', '#92400e', '확인'], out: ['#e2e8f0', '#334155', '제외'], err: ['#fee2e2', '#991b1b', '오류'] };
+
+// ── 레일 절단 도식 ──
+function BarDiagram({ bar, colorOf, print }) {
+  const H = print ? 30 : 34;
+  const segAll = [
+    ...bar.pieces.map(p => ({ s: p.start, e: p.end, kind: 'piece', p })),
+    ...bar.segs,
+  ].sort((a, b) => a.s - b.s);
+  return (
+    <div style={{ position: 'relative', height: H, background: '#f8fafc', border: '1.5px solid #334155', borderRadius: 3, overflow: 'hidden' }}>
+      {segAll.map((sg, i) => {
+        const left = sg.s / bar.L * 100, w = (sg.e - sg.s) / bar.L * 100;
+        let bg, fg = 'white', txt = '';
+        if (sg.kind === 'piece') { bg = colorOf(sg.p.line); txt = `${fmt(sg.p.len)}`; }
+        else if (sg.kind === 'rem') { bg = '#bae6fd'; fg = '#075985'; txt = `잔여 ${fmt(sg.len)}`; }
+        else if (sg.kind === 'bad') { bg = '#fecaca'; fg = '#991b1b'; txt = `악성 ${fmt(sg.len)}`; }
+        else { bg = 'repeating-linear-gradient(45deg,#cbd5e1,#cbd5e1 3px,#f1f5f9 3px,#f1f5f9 6px)'; txt = ''; }
+        return (
+          <div key={i} style={{ position: 'absolute', left: left + '%', width: w + '%', top: 0, bottom: 0, background: bg,
+            borderRight: '1.5px solid #0f172a', display: 'flex', alignItems: 'center', justifyContent: 'center',
+            color: fg, fontSize: print ? 11 : 12, fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden' }}>
+            {w > 6 ? txt : ''}
           </div>
         );
       })}
@@ -270,1203 +391,476 @@ function SpecGrid({selected,onSelect}){
   );
 }
 
-const inp=(w='80px',ex={})=>({border:'1.5px solid #e2e8f0',borderRadius:5,padding:'5px 7px',fontSize:13,width:w,boxSizing:'border-box',fontFamily:'monospace',outline:'none',...ex});
-const lbl={fontSize:11,fontWeight:700,color:'#64748b',marginBottom:3,display:'block',letterSpacing:'0.3px'};
-const Field=({label,children,w})=>(<div style={{width:w||'auto'}}><span style={lbl}>{label}</span>{children}</div>);
-
-// ── 메인 ─────────────────────────────────────────────────
-function App(){
-  const [tab,setTab]=useState('input');
-  const [settings,setSettings]=useState({
-    kerf:'3',minRemainder:'100',stdLength:'3000',srsLength:'1600',
-    workNo:'',workDate:today(),worker:'',customer:'',
+// 절단 순서 텍스트
+function cutSteps(bar) {
+  const all = [...bar.pieces.map(p => ({ s: p.start, e: p.end, p })), ...bar.segs].sort((a, b) => a.s - b.s);
+  const steps = [];
+  all.forEach((sg, i) => {
+    if (sg.p) steps.push({ t: 'piece', text: `${fmt(sg.p.len)}L (${fmt(sg.p.a)}/${fmt(sg.p.b)})${sg.p.flip ? ' ↔방향 반대' : ''}`, line: sg.p.line });
+    else if (sg.kind === 'scrap') steps.push({ t: 'scrap', text: i === 0 ? `앞끝 ${fmt(sg.len)}mm 정리` : (i === all.length - 1 ? `뒤끝 ${fmt(sg.len)}mm 정리` : `${fmt(sg.len)}mm 버림`) });
+    else steps.push({ t: sg.kind, text: sg.kind === 'bad' ? `${sg.label} 악성 → 폐기 검토` : `${sg.label} → 재고` });
   });
-  const [rawMats,setRawMats]=useState([]);
-  const [cutReqs,setCutReqs]=useState([]);
-  const [results,setResults]=useState(null);
-  const [colorMap,setColorMap]=useState({});
-  const [editingId,setEditingId]=useState(null);
-  const [editRow,setEditRow]=useState({});
+  const cuts = [];
+  all.forEach((sg, i) => { if (i > 0) cuts.push(fmt(sg.s)); });
+  return { steps, cuts };
+}
 
-  const [rmIn,setRmIn]=useState({series:'',number:'',length:'',frontG:'0',backG:'0'});
-  const [crIn,setCrIn]=useState({series:'',number:'',cutLength:'',frontG:'0',backG:'0',qty:'1'});
-
-  // ── v8: 신규 상태 ──
-  const [optSnapshot,setOptSnapshot]=useState(null);   // 최적화 시점 입력 스냅샷 (변경 감지)
-  const [history,setHistory]=useState([]);             // 작업 이력 (최근 20건)
-  const [showHistory,setShowHistory]=useState(false);
-  const [showCompare,setShowCompare]=useState(false);  // v8: 원장 길이 비교 펼침
-  const resultRef=useRef(null);                        // v8: 이미지 저장 캡처 대상
-  const loadedRef=useRef(false);
-
-  // ── v8: 결과 화면 이미지 저장 (카톡 전송용) ──
-  const saveImage=async()=>{
-    if(!resultRef.current)return;
-    if(typeof html2canvas==='undefined'){alert('이미지 라이브러리 로딩에 실패했습니다. 인터넷 연결을 확인해주세요.');return;}
-    try{
-      const canvas=await html2canvas(resultRef.current,{
-        scale:2,backgroundColor:'#f1f5f9',
-        ignoreElements:el=>!!(el.classList&&el.classList.contains('img-skip')),
-      });
-      const a=document.createElement('a');
-      a.download=`절단작업지시서_${settings.workNo||settings.workDate}.png`;
-      a.href=canvas.toDataURL('image/png');
-      a.click();
-    }catch(e){alert('이미지 저장 중 오류가 발생했습니다: '+e.message);}
-  };
-
-  // ── v8: 원장 길이 적용 후 즉시 재계산 ──
-  const applyStd=(L)=>{
-    setSettings(s=>({...s,stdLength:String(L)}));
-    const res=optimize(rawMats,cutReqs,settings.kerf,settings.minRemainder,L,settings.srsLength);
-    setResults(res);
-    setColorMap(buildColorMap(cutReqs));
-    setOptSnapshot(JSON.stringify({rm:rawMats,cr:cutReqs,k:settings.kerf,m:settings.minRemainder,s:String(L),sr:settings.srsLength}));
-  };
-  // ── v8.1: SRS 원장 길이 적용 후 즉시 재계산 ──
-  const applySrs=(L)=>{
-    setSettings(s=>({...s,srsLength:String(L)}));
-    const res=optimize(rawMats,cutReqs,settings.kerf,settings.minRemainder,settings.stdLength,L);
-    setResults(res);
-    setColorMap(buildColorMap(cutReqs));
-    setOptSnapshot(JSON.stringify({rm:rawMats,cr:cutReqs,k:settings.kerf,m:settings.minRemainder,s:settings.stdLength,sr:String(L)}));
-  };
-
-  // ── v8: 자동 복원 (최초 1회) ──
-  useEffect(()=>{
-    try{
-      const d=JSON.parse(localStorage.getItem('lmcut_draft')||'null');
-      if(d){
-        if(d.settings)setSettings(s=>({...s,...d.settings}));
-        // v8.1: 구버전 SRSW 데이터 정규화
-        if(Array.isArray(d.rawMats))setRawMats(normSpecs(d.rawMats));
-        if(Array.isArray(d.cutReqs)){const cr=normSpecs(d.cutReqs);setCutReqs(cr);setColorMap(buildColorMap(cr));}
-      }
-      const h=JSON.parse(localStorage.getItem('lmcut_history')||'[]');
-      if(Array.isArray(h))setHistory(h);
-    }catch(e){}
-    loadedRef.current=true;
-  },[]);
-
-  // ── v8: 입력 자동 저장 ──
-  useEffect(()=>{
-    if(!loadedRef.current)return;
-    try{localStorage.setItem('lmcut_draft',JSON.stringify({settings,rawMats,cutReqs}));}catch(e){}
-  },[settings,rawMats,cutReqs]);
-
-  // ── v8: 입력 변경 감지 ──
-  const makeSig=(rm2,cr2)=>JSON.stringify({rm:rm2,cr:cr2,k:settings.kerf,m:settings.minRemainder,s:settings.stdLength,sr:settings.srsLength});
-  const inputSig=makeSig(rawMats,cutReqs);
-  const isStale=!!results&&optSnapshot!==null&&optSnapshot!==inputSig;
-
-  // ── v8: 작업 이력 저장/불러오기/삭제 ──
-  const pushHistory=()=>{
-    try{
-      const entry={id:uid(),savedAt:new Date().toLocaleString('ko-KR',{hour12:false}),
-        workNo:settings.workNo,customer:settings.customer,workDate:settings.workDate,
-        settings:{...settings},rawMats:JSON.parse(JSON.stringify(rawMats)),
-        cutReqs:JSON.parse(JSON.stringify(cutReqs)),
-        reqCount:cutReqs.length,totalQty:cutReqs.reduce((s,c)=>s+(ni(c.qty)||1),0)};
-      const h=[entry,...history].slice(0,20);
-      setHistory(h);
-      localStorage.setItem('lmcut_history',JSON.stringify(h));
-    }catch(e){}
-  };
-  const loadHistory=(en)=>{
-    setSettings(s=>({...s,...en.settings}));
-    setRawMats(normSpecs(en.rawMats));
-    setCutReqs(normSpecs(en.cutReqs));
-    setColorMap(buildColorMap(normSpecs(en.cutReqs)));
-    setResults(null);setOptSnapshot(null);
-    setShowHistory(false);setTab('input');
-  };
-  const delHistory=(id2)=>{
-    const h=history.filter(x=>x.id!==id2);
-    setHistory(h);
-    try{localStorage.setItem('lmcut_history',JSON.stringify(h));}catch(e){}
-  };
-
-  // ── v8: 전체 초기화 (새 작업) ──
-  const resetAll=()=>{
-    if(!window.confirm('새 작업을 시작합니다.\n원자재·절단요구·결과가 모두 지워집니다. (작업 이력은 유지)'))return;
-    setRawMats([]);setCutReqs([]);setResults(null);setColorMap({});
-    setOptSnapshot(null);setEditingId(null);
-    setRmIn({series:'',number:'',length:'',frontG:'0',backG:'0'});
-    setCrIn({series:'',number:'',cutLength:'',frontG:'0',backG:'0',qty:'1'});
-    setSettings(s=>({...s,workNo:'',customer:'',workDate:today()}));
-    setTab('input');
-    try{localStorage.removeItem('lmcut_draft');}catch(e){}
-  };
-
-  const rmLenRef=useRef(); const rmFGRef=useRef(); const rmBGRef=useRef();
-  const crLenRef=useRef(); const crFGRef=useRef(); const crBGRef=useRef(); const crQtyRef=useRef();
-
-  const setSetting=(k,v)=>setSettings(s=>({...s,[k]:v}));
-  const effLen=rm=>{const v=n(rm.length)-n(rm.frontG)-n(rm.backG);return v>0?v:'-';};
-  // v8.1: 절단길이 = 완성품 길이. 원자재 소요 = 절단길이 + kerf (kerf 이중 반영 모순 제거)
-  const needLen=cutLen=>n(cutLen)>0?n(cutLen)+n(settings.kerf):0;
-
-  const canRM=rmIn.series&&rmIn.number&&rmIn.length;
-  const selectRM=(series,number)=>{
-    setRmIn(p=>({...p,series,number}));
-    setTimeout(()=>{rmLenRef.current?.focus();rmLenRef.current?.select();},30);
-  };
-  const addRM=()=>{
-    if(!canRM) return;
-    setRawMats(p=>[...p,{id:uid(),...rmIn}]);
-    setRmIn({series:'',number:'',length:'',frontG:rmIn.frontG,backG:rmIn.backG});
-  };
-
-  const canCR=crIn.series&&crIn.number&&crIn.cutLength;
-  const selectCR=(series,number)=>{
-    setCrIn(p=>({...p,series,number}));
-    setTimeout(()=>{crLenRef.current?.focus();crLenRef.current?.select();},30);
-  };
-  const addCR=()=>{
-    if(!canCR) return;
-    if(cutReqs.length>=MAX_CUT){alert(`절단 요구는 최대 ${MAX_CUT}개까지입니다.`);return;}
-    setCutReqs(p=>[...p,{id:uid(),...crIn}]);
-    setCrIn({series:'',number:'',cutLength:'',frontG:crIn.frontG,backG:crIn.backG,qty:'1'});
-  };
-
-  const handleOptimize=()=>{
-    const res=optimize(rawMats,cutReqs,settings.kerf,settings.minRemainder,settings.stdLength,settings.srsLength);
-    const cm=buildColorMap(cutReqs);
-    setResults(res);
-    setColorMap(cm);
-    setOptSnapshot(makeSig(rawMats,cutReqs));  // v8: 변경 감지용 스냅샷
-    pushHistory();                              // v8: 작업 이력 자동 저장
-    setTab('result');
-  };
-
-
-  // 결과 통계
-  const stats=results?{
-    totalBars:results.bins.length,
-    autoBars:results.bins.filter(b=>b.autoAdded).length,
-    totalEffective:results.bins.reduce((s,b)=>s+b.effectiveLength,0),
-    totalWaste:results.bins.reduce((s,b)=>s+b.remaining,0),
-    reusableWaste:results.bins.filter(b=>b.remaining>=n(settings.minRemainder)).reduce((s,b)=>s+b.remaining,0),
-    reusableCount:results.bins.filter(b=>b.remaining>=n(settings.minRemainder)).length,
-    patterns:groupPatterns(results.bins).length,
-    totalCuts:results.bins.reduce((s,b)=>s+b.assignments.length,0),
-    efficiency:0,
-  }:null;
-  if(stats) stats.efficiency=(((stats.totalEffective-stats.totalWaste)/stats.totalEffective)*100).toFixed(1);
-
-  // 수량 검증
-  const verification=results&&cutReqs.map((cr,i)=>{
-    const required=ni(cr.qty)||1;
-    const produced=results.bins.reduce((s,b)=>
-      s+b.assignments.filter(a=>a.reqIdx===i).length,0);
-    return{...cr,required,produced,diff:produced-required};
-  });
-
-  const canOptimize=cutReqs.length>0;
-
-  return(
-    <div style={{fontFamily:'"Pretendard","Apple SD Gothic Neo",sans-serif',background:'#f1f5f9',minHeight:'100vh'}}>
-
-      {/* 헤더 */}
-      <div className="no-print" style={{background:'#0f172a',color:'white',padding:'11px 16px',
-        display:'flex',justifyContent:'space-between',alignItems:'center'}}>
-        <div>
-          <div style={{fontSize:15,fontWeight:800,letterSpacing:'-0.5px'}}>
-            LM 가이드 레일 절단 최적화{' '}
-            <span style={{fontSize:11,color:'#38bdf8',fontWeight:600}}>v8.1</span>
-          </div>
-          <div style={{fontSize:10,color:'#64748b',marginTop:1}}>
-            HSR · SR · SHS · SRS(W) | FFD + 원자재 자동 배정 | 대구·경북
-          </div>
+// ── A4 1쪽: 작업 요청서 (사내 양식) ──
+const B = '1.5px solid #000';
+function FormPage({ info, items, notes }) {
+  const td = (ex = {}) => ({ border: B, padding: '4px 8px', fontSize: 15, textAlign: 'center', verticalAlign: 'middle', ...ex });
+  const listItems = items.filter(i => i.kind === 'item');
+  const fs = listItems.length > 14 ? 12 : listItems.length > 10 ? 14 : 16;
+  const rows = ['절단 레일 확인', '절단', '면취', '외주가공 출고', '외주가공 입고', '조립', '포장', '출하', '잔여 재고 입출'];
+  return (
+    <div className="a4" style={{ width: 794, height: 1123, background: 'white', padding: '34px 46px 20px', color: '#000',
+      fontFamily: '"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif', boxSizing: 'border-box', overflow: 'hidden' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <div style={{ width: 380 }}>
+          <div style={{ border: '2px solid #000', boxShadow: '3px 3px 0 #000', height: 84, display: 'flex', alignItems: 'center', justifyContent: 'center',
+            fontSize: 30, fontWeight: 900, letterSpacing: 4 }}>작업 요청서</div>
+          <div style={{ fontSize: 14, marginTop: 18, letterSpacing: 1 }}>아래와 같이 작업지시서를 제출합니다.</div>
         </div>
-        <div style={{display:'flex',alignItems:'center',gap:12}}>
-          <div style={{fontSize:11,color:'#475569',textAlign:'right'}}>
-            원자재 {rawMats.length}종 · 절단요구 {cutReqs.length}종
-          </div>
-          <button onClick={resetAll}
-            title="원자재·절단요구·결과를 모두 비우고 새 작업 시작"
-            style={{background:'#1e293b',color:'#f87171',border:'1px solid #334155',
-              borderRadius:6,padding:'6px 12px',fontSize:12,fontWeight:700,cursor:'pointer'}}>
-            🗑 새 작업
-          </button>
-        </div>
+        <table style={{ borderCollapse: 'collapse', width: 300, border: '2px solid #000' }}>
+          <tbody>
+            <tr>
+              <td rowSpan={3} style={td({ width: 74, fontSize: 13 })}>결재</td>
+              {['작업자', '담당자', '검수자'].map(t => <td key={t} style={td({ fontSize: 12, height: 22, padding: 2 })}>{t}</td>)}
+            </tr>
+            <tr>{[0, 1, 2].map(i => <td key={i} style={td({ height: 52 })} />)}</tr>
+            <tr>{[0, 1, 2].map(i => <td key={i} style={td({ height: 22 })} />)}</tr>
+            <tr><td style={td({ fontSize: 11, height: 24, padding: 2, whiteSpace: 'nowrap' })}>최종 완료일</td><td colSpan={3} style={td({ height: 24 })} /></tr>
+          </tbody>
+        </table>
       </div>
 
-      {/* 탭 */}
-      <div className="no-print" style={{background:'#1e293b',display:'flex',padding:'0 8px',gap:2}}>
-        {[['input','① 입력'],['result','② 결과 / 작업지시서'],['pitch','피치 DB']].map(([k,label])=>(
-          <button key={k} onClick={()=>setTab(k)} style={{
-            padding:'8px 14px',fontSize:12,fontWeight:600,border:'none',cursor:'pointer',
-            background:'none',color:tab===k?'white':'#64748b',
-            borderBottom:tab===k?'2.5px solid #38bdf8':'2.5px solid transparent',
-            position:'relative',
-          }}>{label}{k==='result'&&isStale&&<span title="입력이 변경됨 — 재실행 필요" style={{
-            display:'inline-block',width:7,height:7,borderRadius:'50%',
-            background:'#f59e0b',marginLeft:5,verticalAlign:'middle'}}/>}</button>
-        ))}
+      <table style={{ borderCollapse: 'collapse', width: '100%', marginTop: 14, border: '2px solid #000', tableLayout: 'fixed' }}>
+        <colgroup><col style={{ width: '24%' }} /><col style={{ width: '33%' }} /><col style={{ width: '17%' }} /><col style={{ width: '26%' }} /></colgroup>
+        <tbody>
+          <tr style={{ height: 42 }}><td style={td()}>발주처명</td><td style={td({ fontWeight: 700 })}>{info.customer}</td><td style={td()}>작업 요청인</td><td style={td({ fontWeight: 700 })}>{info.requester}</td></tr>
+          <tr style={{ height: 42 }}><td style={td()}>발주 일자</td><td style={td()}>{ymd(info.orderDate)}</td><td style={td()}>요청 납기</td><td style={td({ fontWeight: 700 })}>{ymd(info.dueDate)}</td></tr>
+          <tr style={{ height: 62 }}><td style={td()}>발주 비고</td><td colSpan={3} style={td({ textAlign: 'left', fontSize: 14, whiteSpace: 'pre-wrap' })}>{info.orderNote}</td></tr>
+        </tbody>
+      </table>
+
+      <table style={{ borderCollapse: 'collapse', width: '100%', border: '2px solid #000', borderTop: 'none', tableLayout: 'fixed' }}>
+        <colgroup><col style={{ width: '75%' }} /><col style={{ width: '25%' }} /></colgroup>
+        <tbody>
+          <tr style={{ height: 28 }}><td style={td({ fontSize: 14 })}>발주내역</td><td style={td({ fontSize: 13 })}>비고(의뢰자 요청사항)</td></tr>
+          <tr style={{ height: 286 }}>
+            <td style={td({ verticalAlign: 'middle', padding: '10px 20px' })}>
+              <table style={{ margin: '0 auto', borderCollapse: 'collapse' }}><tbody>
+                {listItems.map((it, i) => (
+                  <tr key={i}>
+                    <td style={{ fontSize: fs, padding: '2px 0', fontFamily: 'Arial,sans-serif', textAlign: 'left' }}>{itemText(it)}</td>
+                    <td style={{ fontSize: fs, padding: '2px 0 2px 90px', fontFamily: 'Arial,sans-serif' }}>{it.qty}EA</td>
+                  </tr>
+                ))}
+              </tbody></table>
+            </td>
+            <td style={td({ verticalAlign: 'top', textAlign: 'left', fontSize: 13, whiteSpace: 'pre-wrap', padding: 8 })}>{info.clientNote}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <table style={{ borderCollapse: 'collapse', width: '100%', border: '2px solid #000', borderTop: 'none', tableLayout: 'fixed' }}>
+        <colgroup><col style={{ width: '27%' }} /><col style={{ width: '28%' }} /><col style={{ width: '14%' }} /><col style={{ width: '31%' }} /></colgroup>
+        <tbody>
+          <tr style={{ height: 26 }}><td colSpan={4} style={td({ letterSpacing: 6 })}>진 행 현 황</td></tr>
+          <tr style={{ height: 26 }}>{['작업 내용', '작업 일자', '작업 담당자', '비 고'].map(t => <td key={t} style={td({ fontSize: 14 })}>{t}</td>)}</tr>
+          {rows.map(r => {
+            const note = r === '절단 레일 확인' ? notes.cut : r === '잔여 재고 입출' ? notes.stock : '';
+            return (
+              <tr key={r} style={{ height: 41 }}>
+                <td style={td({ fontSize: 14 })}>{r}</td><td style={td()} /><td style={td()} />
+                <td style={td({ fontSize: note.length > 60 ? 8.5 : 10, textAlign: 'left', lineHeight: 1.25, padding: '2px 5px', whiteSpace: 'pre-wrap', wordBreak: 'break-all' })}>{note}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ── A4 2쪽: 절단 계획서 ──
+function PlanPage({ info, plans, colorOf, outItems }) {
+  return (
+    <div className="a4 a4-plan" style={{ width: 794, minHeight: 1123, background: 'white', padding: '40px 46px 30px', color: '#000',
+      fontFamily: '"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif', boxSizing: 'border-box' }}>
+      <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', borderBottom: '3px solid #000', paddingBottom: 6, marginBottom: 12 }}>
+        <div style={{ fontSize: 24, fontWeight: 900, letterSpacing: 2 }}>절단 계획서 <span style={{ fontSize: 13, fontWeight: 600 }}>(작업 요청서 첨부)</span></div>
+        <div style={{ fontSize: 13, textAlign: 'right' }}>발주처 <b>{info.customer || '-'}</b> · 요청 납기 <b>{ymd(info.dueDate) || '-'}</b></div>
       </div>
-
-      <div style={{padding:'12px',maxWidth:960,margin:'0 auto'}}>
-
-        {/* ═══ 입력 탭 ═══ */}
-        {tab==='input'&&<>
-
-          {/* v8: 작업 이력 */}
-          {history.length>0&&(
-            <div style={{background:'white',borderRadius:8,marginBottom:10,border:'1px solid #e2e8f0',overflow:'hidden'}}>
-              <button onClick={()=>setShowHistory(v=>!v)}
-                style={{width:'100%',background:'none',border:'none',cursor:'pointer',
-                  padding:'9px 12px',display:'flex',alignItems:'center',gap:8,textAlign:'left'}}>
-                <span style={{fontSize:11,fontWeight:800,color:'#94a3b8',letterSpacing:'1px'}}>
-                  📂 작업 이력 ({history.length}건)
-                </span>
-                <span style={{fontSize:10,color:'#cbd5e1'}}>최적화 실행 시 자동 저장 · 최근 20건</span>
-                <span style={{marginLeft:'auto',fontSize:11,color:'#64748b'}}>{showHistory?'▲ 접기':'▼ 펼치기'}</span>
-              </button>
-              {showHistory&&(
-                <div style={{borderTop:'1px solid #f1f5f9',maxHeight:240,overflowY:'auto'}}>
-                  {history.map((en,hi)=>(
-                    <div key={en.id} style={{display:'flex',alignItems:'center',gap:10,
-                      padding:'6px 12px',borderBottom:'1px solid #f8fafc',
-                      background:hi%2===0?'white':'#fafafa',fontSize:12}}>
-                      <span style={{color:'#94a3b8',fontSize:11,width:120,flexShrink:0}}>{en.savedAt}</span>
-                      <span style={{fontFamily:'monospace',fontWeight:700,color:'#0f172a'}}>
-                        {en.workNo||'(작업번호 없음)'}
-                      </span>
-                      <span style={{color:'#64748b'}}>{en.customer||''}</span>
-                      <span style={{color:'#94a3b8',fontSize:11}}>절단 {en.reqCount}종 / {en.totalQty}EA</span>
-                      <div style={{marginLeft:'auto',display:'flex',gap:4}}>
-                        <button onClick={()=>loadHistory(en)}
-                          style={{background:'#0369a1',color:'white',border:'none',borderRadius:4,
-                            padding:'3px 10px',fontSize:11,fontWeight:700,cursor:'pointer'}}>불러오기</button>
-                        <button onClick={()=>delHistory(en.id)}
-                          style={{background:'none',border:'1px solid #e2e8f0',color:'#ef4444',
-                            borderRadius:4,padding:'3px 7px',fontSize:11,cursor:'pointer'}}>삭제</button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* 기본 설정 */}
-          <div style={{background:'white',borderRadius:8,padding:'10px 12px',marginBottom:10,border:'1px solid #e2e8f0'}}>
-            <div style={{fontSize:11,fontWeight:800,color:'#94a3b8',letterSpacing:'1px',marginBottom:8}}>기본 설정</div>
-            <div style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'flex-end'}}>
-              {[['절단날 손실 kerf (mm)','kerf','60px'],['최소 재사용 잔재 (mm)','minRemainder','70px'],
-                ['표준 원자재 (mm)','stdLength','70px'],['작업번호','workNo','80px'],
-                ['작업일','workDate','90px'],['담당자','worker','70px'],['거래처','customer','110px']
-              ].map(([label,key,w])=>(
-                <div key={key}>
-                  <span style={lbl}>{label}</span>
-                  <input value={settings[key]} onChange={e=>setSetting(key,e.target.value)} style={inp(w)}/>
-                </div>
-              ))}
-              {/* v8.1: SRS 계열 전용 원자재 길이 */}
-              <div>
-                <span style={lbl}>SRS 원자재 (mm)</span>
-                <select value={settings.srsLength} onChange={e=>setSetting('srsLength',e.target.value)}
-                  style={inp('80px',{background:'white',cursor:'pointer'})}>
-                  {SRS_STD_LENGTHS.map(L=>(<option key={L} value={String(L)}>{L}</option>))}
-                  {!SRS_STD_LENGTHS.map(String).includes(String(settings.srsLength))&&
-                    <option value={String(settings.srsLength)}>{settings.srsLength}</option>}
-                </select>
-              </div>
-            </div>
-            <div style={{marginTop:8,padding:'6px 10px',background:'#f0f9ff',borderRadius:6,fontSize:11,color:'#0369a1'}}>
-              💡 <b>원자재 입력은 선택사항</b> — 비워두면 절단 요구 기준으로 자동 배정합니다.
-              (HSR·SR·SHS: {settings.stdLength}mm / SRS 계열: {settings.srsLength}mm)
-            </div>
+      {plans.map(pl => (
+        <div key={pl.spec.key} style={{ marginBottom: 16, pageBreakInside: 'avoid' }}>
+          <div style={{ fontSize: 16, fontWeight: 900, background: '#e5e7eb', padding: '5px 10px', border: B, display: 'flex', justifyContent: 'space-between' }}>
+            <span>{pl.spec.key} <span style={{ fontSize: 12, fontWeight: 600 }}>피치 {pl.spec.pitch}</span></span>
+            <span style={{ fontSize: 13 }}>{[rawCountText(pl.rawCount), pl.stockUsed.length ? `자투리 ${pl.stockUsed.length}개` : ''].filter(Boolean).join(' · ')}</span>
           </div>
-
-          {/* 원자재 */}
-          <div style={{background:'white',borderRadius:8,padding:'10px 12px',marginBottom:10,border:'1px solid #e2e8f0'}}>
-            <div style={{fontSize:11,fontWeight:800,color:'#94a3b8',letterSpacing:'1px',marginBottom:8}}>
-              원자재 투입 ({rawMats.length}종)
-            </div>
-            {rawMats.length>0&&(
-              <table style={{width:'100%',borderCollapse:'collapse',fontSize:12,marginBottom:10}}>
-                <thead><tr style={{background:'#f8fafc'}}>
-                  {['No','규격','길이(mm)','앞G','뒤G','유효길이',''].map((h,j)=>(
-                    <th key={j} style={{padding:'4px 8px',textAlign:j<2?'left':'right',
-                      fontWeight:700,color:'#64748b',borderBottom:'1.5px solid #e2e8f0',fontSize:11}}>{h}</th>
-                  ))}
-                </tr></thead>
-                <tbody>
-                  {rawMats.map((rm,idx)=>(
-                    <tr key={rm.id} style={{borderBottom:'1px solid #f1f5f9',background:idx%2===0?'white':'#fafafa'}}>
-                      <td style={{padding:'4px 8px',color:'#94a3b8'}}>{idx+1}</td>
-                      <td style={{padding:'4px 8px'}}>
-                        <span style={{fontWeight:800,color:SERIES_COLORS[rm.series],fontFamily:'monospace',fontSize:13}}>
-                          {rm.series}{rm.number}
-                        </span>
-                      </td>
-                      <td style={{padding:'4px 8px',textAlign:'right',fontFamily:'monospace'}}>{rm.length}</td>
-                      <td style={{padding:'4px 8px',textAlign:'right',fontFamily:'monospace',color:'#64748b'}}>{rm.frontG}</td>
-                      <td style={{padding:'4px 8px',textAlign:'right',fontFamily:'monospace',color:'#64748b'}}>{rm.backG}</td>
-                      <td style={{padding:'4px 8px',textAlign:'right',fontFamily:'monospace',fontWeight:700,color:'#059669'}}>{effLen(rm)}</td>
-                      <td style={{textAlign:'center'}}>
-                        <button onClick={()=>setRawMats(p=>p.filter(x=>x.id!==rm.id))}
-                          style={{background:'none',border:'none',color:'#ef4444',cursor:'pointer',fontSize:14,padding:'0 4px'}}>✕</button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-            <div style={{background:'#f0f9ff',borderRadius:7,padding:'10px',border:'1px dashed #7dd3fc'}}>
-              <div style={{fontSize:11,color:'#0369a1',fontWeight:700,marginBottom:7}}>
-                <span style={{background:'#0369a1',color:'white',borderRadius:3,padding:'1px 6px',fontSize:10}}>원자재</span>
-                {' '}규격 클릭 → 길이 → Tab → 앞G → Tab → 뒤G → Enter
-              </div>
-              <SpecGrid selected={{series:rmIn.series,number:rmIn.number}} onSelect={selectRM}/>
-              <div style={{display:'flex',gap:8,alignItems:'flex-end',flexWrap:'wrap'}}>
-                <Field label="선택 규격" w="100px">
-                  <input readOnly value={rmIn.series&&rmIn.number?`${rmIn.series}${rmIn.number}`:'—'}
-                    style={inp('100px',{fontWeight:800,color:SERIES_COLORS[rmIn.series]||'#94a3b8',background:'#f8fafc',cursor:'default'})}/>
-                </Field>
-                <Field label="원자재 길이 (mm)" w="110px">
-                  <input ref={rmLenRef} type="number" value={rmIn.length}
-                    placeholder={rmIn.series&&isSRS(rmIn.series)?'1600':'3000'}
-                    onChange={e=>setRmIn(p=>({...p,length:e.target.value}))}
-                    onKeyDown={e=>{if(e.key==='Tab'||e.key==='Enter'){e.preventDefault();rmFGRef.current?.focus();rmFGRef.current?.select();}}}
-                    style={inp('110px')}/>
-                  <div style={{display:'flex',gap:3,marginTop:4,flexWrap:'wrap'}}>
-                    {/* v8.1: 선택 규격 계열에 맞는 표준 길이만 표시 */}
-                    {(rmIn.series?(isSRS(rmIn.series)?SRS_STD_LENGTHS:STD_LENGTHS):[...STD_LENGTHS,...SRS_STD_LENGTHS]).map(L=>(
-                      <button key={L}
-                        onClick={()=>{setRmIn(p=>({...p,length:String(L)}));
-                          setTimeout(()=>{rmFGRef.current?.focus();rmFGRef.current?.select();},30);}}
-                        title={`길이 ${L}mm 바로 입력`}
-                        style={{fontSize:10,padding:'2px 6px',border:'1px solid #bae6fd',
-                          background:rmIn.length===String(L)?'#0369a1':'#f0f9ff',
-                          color:rmIn.length===String(L)?'white':'#0369a1',
-                          borderRadius:4,cursor:'pointer',fontFamily:'monospace',fontWeight:700}}>
-                        {L}
-                      </button>
-                    ))}
-                  </div>
-                </Field>
-                <Field label="앞 G (mm)" w="70px">
-                  <input ref={rmFGRef} type="number" value={rmIn.frontG}
-                    onChange={e=>setRmIn(p=>({...p,frontG:e.target.value}))}
-                    onKeyDown={e=>{if(e.key==='Tab'||e.key==='Enter'){e.preventDefault();rmBGRef.current?.focus();rmBGRef.current?.select();}}}
-                    style={inp('70px')}/>
-                </Field>
-                <Field label="뒤 G (mm)" w="70px">
-                  <input ref={rmBGRef} type="number" value={rmIn.backG}
-                    onChange={e=>setRmIn(p=>({...p,backG:e.target.value}))}
-                    onKeyDown={e=>{if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();if(canRM)addRM();}}}
-                    style={inp('70px')}/>
-                </Field>
-                {rmIn.length&&(
-                  <div style={{fontSize:12,color:'#059669',fontWeight:700,paddingBottom:6}}>
-                    유효 {Math.max(0,n(rmIn.length)-n(rmIn.frontG)-n(rmIn.backG))}mm
-                  </div>
-                )}
-                <div style={{marginLeft:'auto'}}>
-                  <button onClick={addRM} disabled={!canRM}
-                    style={{background:canRM?'#0369a1':'#e2e8f0',color:canRM?'white':'#94a3b8',
-                      border:'none',borderRadius:6,padding:'6px 16px',fontSize:13,fontWeight:700,
-                      cursor:canRM?'pointer':'not-allowed',marginTop:18}}>
-                    + 추가
-                  </button>
+          {pl.bars.map((bar, bi) => {
+            const { steps, cuts } = cutSteps(bar);
+            return (
+              <div key={bi} style={{ border: B, borderTop: 'none', padding: '8px 10px' }}>
+                <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 5 }}>
+                  #{bi + 1} {bar.src === 'raw' ? `원장 ${bar.L}L (G${fmt(bar.f)}/${fmt(bar.b)})` : `자투리 ${bar.label}`}
                 </div>
-              </div>
-            </div>
-          </div>
-
-          {/* 절단 요구 */}
-          <div style={{background:'white',borderRadius:8,padding:'10px 12px',marginBottom:10,border:'1px solid #e2e8f0'}}>
-            <div style={{fontSize:11,fontWeight:800,color:'#94a3b8',letterSpacing:'1px',marginBottom:8}}>
-              절단 요구 목록 ({cutReqs.length}/{MAX_CUT}종)
-            </div>
-            {cutReqs.length>0&&(
-              <table style={{width:'100%',borderCollapse:'collapse',fontSize:12,marginBottom:10}}>
-                <thead><tr style={{background:'#f8fafc'}}>
-                  {['No','색','규격','절단길이','앞G','뒤G','수량','소요길이','G검증',''].map((h,j)=>(
-                    <th key={j} style={{padding:'4px 8px',textAlign:j<3?'left':'right',
-                      fontWeight:700,color:'#64748b',borderBottom:'1.5px solid #e2e8f0',fontSize:11}}>{h}</th>
-                  ))}
-                </tr></thead>
-                <tbody>
-                  {cutReqs.map((cr,idx)=>{
-                    const ck=`${cr.series}${cr.number}-${cr.cutLength}`;
-                    const col=colorMap[ck]||'#94a3b8';
-                    const isEdit=editingId===cr.id;
-                    const vg=validateG(cr.series,cr.number,cr.cutLength,cr.frontG,cr.backG);
-                    const cellInp=(field,w)=>(
-                      <input type="number" value={editRow[field]||''}
-                        onChange={e=>setEditRow(p=>({...p,[field]:e.target.value}))}
-                        style={{width:w||50,border:'1.5px solid #a78bfa',borderRadius:4,
-                          padding:'2px 4px',fontSize:12,fontFamily:'monospace',textAlign:'right',outline:'none'}}/>
-                    );
-                    return(
-                      <tr key={cr.id} style={{borderBottom:'1px solid #f1f5f9',
-                        background:isEdit?'#faf5ff':idx%2===0?'white':'#fafafa'}}>
-                        <td style={{padding:'4px 8px',color:'#94a3b8'}}>{idx+1}</td>
-                        <td style={{padding:'4px 8px'}}>
-                          <div style={{width:16,height:16,borderRadius:3,background:col}}/>
-                        </td>
-                        <td style={{padding:'4px 8px'}}>
-                          <span style={{fontWeight:800,color:SERIES_COLORS[cr.series],fontFamily:'monospace',fontSize:13}}>
-                            {cr.series}{cr.number}
-                          </span>
-                        </td>
-                        <td style={{padding:'4px 8px',textAlign:'right',fontFamily:'monospace',fontWeight:700}}>
-                          {isEdit?cellInp('cutLength',60):cr.cutLength}
-                        </td>
-                        <td style={{padding:'4px 8px',textAlign:'right',fontFamily:'monospace',color:'#64748b'}}>
-                          {isEdit?cellInp('frontG',45):cr.frontG}
-                        </td>
-                        <td style={{padding:'4px 8px',textAlign:'right',fontFamily:'monospace',color:'#64748b'}}>
-                          {isEdit?cellInp('backG',45):cr.backG}
-                        </td>
-                        <td style={{padding:'4px 8px',textAlign:'right',fontFamily:'monospace',fontWeight:700,color:'#0369a1'}}>
-                          {isEdit?cellInp('qty',40):<span>{cr.qty} EA</span>}
-                        </td>
-                        <td style={{padding:'4px 8px',textAlign:'right',fontFamily:'monospace',color:'#64748b'}}>{needLen(isEdit?editRow.cutLength:cr.cutLength)}</td>
-                        <td style={{padding:'4px 6px',textAlign:'center'}}>
-                          {(()=>{
-                            const vgd=isEdit?validateG(cr.series,cr.number,editRow.cutLength,editRow.frontG,editRow.backG):vg;
-                            if(!vgd) return <span style={{fontSize:10,color:'#94a3b8'}}>—</span>;
-                            if(vgd.ok) return(
-                              <span style={{fontSize:10,fontWeight:700,color:'#059669',background:'#dcfce7',borderRadius:3,padding:'1px 5px'}}>
-                                ✓ {vgd.holes}홀
-                              </span>
-                            );
-                            return(
-                              <span style={{fontSize:10,fontWeight:700,color:'#dc2626',background:'#fef2f2',borderRadius:3,padding:'1px 5px',cursor:'help',display:'inline-block',textAlign:'center'}}
-                                title={`피치 ${vgd.pitch}mm | 유효길이 ${vgd.net}mm → ${vgd.holes}홀(오류)\n추천G: ${vgd.suggestions.map(s=>`${s.holes}홀=앞뒤${s.gSym}mm`).join(' / ')}`}>
-                                ⚠ G오류
-                              </span>
-                            );
-                          })()}
-                        </td>
-                        <td style={{textAlign:'center',whiteSpace:'nowrap'}}>
-                          {isEdit?(
-                            <>
-                              <button onClick={()=>{
-                                  // v8.1: 저장 전 입력 검증
-                                  if(!(n(editRow.cutLength)>0)){alert('절단길이를 확인해주세요 (0보다 커야 합니다).');return;}
-                                  if(!(ni(editRow.qty)>=1)){alert('수량을 확인해주세요 (1 이상).');return;}
-                                  setCutReqs(p=>p.map(x=>x.id===cr.id?{...x,...editRow}:x));
-                                  setEditingId(null);
-                                }}
-                                style={{background:'#7c3aed',color:'white',border:'none',borderRadius:4,
-                                  padding:'2px 7px',fontSize:11,fontWeight:700,cursor:'pointer',marginRight:3}}>
-                                저장
-                              </button>
-                              <button onClick={()=>setEditingId(null)}
-                                style={{background:'none',border:'1px solid #e2e8f0',borderRadius:4,
-                                  padding:'2px 6px',fontSize:11,cursor:'pointer',color:'#64748b'}}>
-                                취소
-                              </button>
-                            </>
-                          ):(
-                            <>
-                              <button onClick={()=>{setEditingId(cr.id);setEditRow({cutLength:cr.cutLength,frontG:cr.frontG,backG:cr.backG,qty:cr.qty});}}
-                                style={{background:'none',border:'none',color:'#7c3aed',cursor:'pointer',fontSize:13,padding:'0 3px'}}
-                                title="수정">✏️</button>
-                              <button onClick={()=>setCutReqs(p=>p.filter(x=>x.id!==cr.id))}
-                                style={{background:'none',border:'none',color:'#ef4444',cursor:'pointer',fontSize:14,padding:'0 3px'}}>✕</button>
-                            </>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )}
-            <div style={{background:'#faf5ff',borderRadius:7,padding:'10px',border:'1px dashed #c4b5fd'}}>
-              <div style={{fontSize:11,color:'#7c3aed',fontWeight:700,marginBottom:7}}>
-                <span style={{background:'#7c3aed',color:'white',borderRadius:3,padding:'1px 6px',fontSize:10}}>절단요구</span>
-                {' '}규격 클릭 → 절단길이 → Tab → 앞G → Tab → 뒤G → Tab → 수량 → [Tab: 추가 후 다음길이] [Enter: 추가]
-              </div>
-              <SpecGrid selected={{series:crIn.series,number:crIn.number}} onSelect={selectCR}/>
-              <div style={{display:'flex',gap:8,alignItems:'flex-end',flexWrap:'wrap'}}>
-                <Field label="선택 규격" w="100px">
-                  <input readOnly value={crIn.series&&crIn.number?`${crIn.series}${crIn.number}`:'—'}
-                    style={inp('100px',{fontWeight:800,color:SERIES_COLORS[crIn.series]||'#94a3b8',background:'#f5f3ff',cursor:'default'})}/>
-                </Field>
-                <Field label="절단길이 (mm)" w="110px">
-                  <input ref={crLenRef} type="number" value={crIn.cutLength} placeholder="500"
-                    onChange={e=>setCrIn(p=>({...p,cutLength:e.target.value}))}
-                    onKeyDown={e=>{if(e.key==='Tab'||e.key==='Enter'){e.preventDefault();crFGRef.current?.focus();crFGRef.current?.select();}}}
-                    style={inp('110px')}/>
-                </Field>
-                <Field label="앞 G (mm)" w="70px">
-                  <input ref={crFGRef} type="number" value={crIn.frontG}
-                    onChange={e=>setCrIn(p=>({...p,frontG:e.target.value}))}
-                    onKeyDown={e=>{if(e.key==='Tab'||e.key==='Enter'){e.preventDefault();crBGRef.current?.focus();crBGRef.current?.select();}}}
-                    style={inp('70px')}/>
-                </Field>
-                <Field label="뒤 G (mm)" w="70px">
-                  <input ref={crBGRef} type="number" value={crIn.backG}
-                    onChange={e=>setCrIn(p=>({...p,backG:e.target.value}))}
-                    onKeyDown={e=>{if(e.key==='Tab'||e.key==='Enter'){e.preventDefault();crQtyRef.current?.focus();crQtyRef.current?.select();}}}
-                    style={inp('70px')}/>
-                </Field>
-                <Field label="수량 (EA)" w="65px">
-                  <input ref={crQtyRef} type="number" value={crIn.qty} min={1}
-                    onChange={e=>setCrIn(p=>({...p,qty:e.target.value}))}
-                    onKeyDown={e=>{
-                      if(e.key==='Enter'){e.preventDefault();if(canCR)addCR();}
-                      if(e.key==='Tab'){
-                        e.preventDefault();
-                        if(canCR){
-                          if(cutReqs.length<MAX_CUT){
-                            setCutReqs(p=>[...p,{id:uid(),...crIn}]);
-                            // 규격·G값 유지, 길이·수량만 초기화 → 바로 다음 길이 입력 가능
-                            setCrIn(p=>({...p,cutLength:'',qty:'1'}));
-                          }
-                          setTimeout(()=>{crLenRef.current?.focus();crLenRef.current?.select();},30);
-                        } else {
-                          crLenRef.current?.focus();
-                        }
-                      }
-                    }}
-                    style={inp('65px')}/>
-                </Field>
-                <div style={{marginLeft:'auto'}}>
-                  <button onClick={addCR} disabled={!canCR}
-                    style={{background:canCR?'#7c3aed':'#e2e8f0',color:canCR?'white':'#94a3b8',
-                      border:'none',borderRadius:6,padding:'6px 16px',fontSize:13,fontWeight:700,
-                      cursor:canCR?'pointer':'not-allowed',marginTop:18}}>
-                    + 추가
-                  </button>
-                </div>
-              </div>
-              {/* 실시간 G값 피치 검증 */}
-              {(()=>{
-                const vg=validateG(crIn.series,crIn.number,crIn.cutLength,crIn.frontG,crIn.backG);
-                if(!vg) return null;
-                if(vg.ok) return(
-                  <div style={{marginTop:8,padding:'7px 10px',background:'#f0fdf4',borderRadius:6,
-                    border:'1px solid #86efac',display:'flex',alignItems:'center',gap:8}}>
-                    <span style={{fontSize:11,color:'#15803d',fontWeight:700}}>✓ G값 정상</span>
-                    <span style={{fontSize:11,color:'#166534'}}>
-                      피치 {vg.pitch}mm × <b>{vg.holes}홀</b> — 볼트홀 정렬 OK
+                <BarDiagram bar={bar} colorOf={colorOf} print />
+                <div style={{ fontSize: 13, marginTop: 6, lineHeight: 1.6 }}>
+                  {steps.map((s, i) => (
+                    <span key={i} style={{ marginRight: 12, fontWeight: s.t === 'piece' ? 800 : 500, color: s.t === 'bad' ? '#b91c1c' : '#000' }}>
+                      {'①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮'[i] || `(${i + 1})`} {s.text}
                     </span>
-                  </div>
-                );
-                return(
-                  <div style={{marginTop:8,padding:'8px 10px',background:'#fef2f2',borderRadius:6,border:'1.5px solid #fca5a5'}}>
-                    <div style={{fontSize:11,color:'#dc2626',fontWeight:800,marginBottom:4}}>
-                      ⚠ G값 오류 — 피치 {vg.pitch}mm 기준 볼트홀이 맞지 않습니다
-                    </div>
-                    <div style={{fontSize:11,color:'#991b1b',marginBottom:4}}>
-                      유효길이 {vg.net}mm ÷ 피치 {vg.pitch}mm = <b>{vg.holes}홀</b> (정수 아님)
-                    </div>
-                    {vg.suggestions.length>0&&(
-                      <div style={{fontSize:11,color:'#7f1d1d',fontWeight:700}}>
-                        추천 G값 (대칭) ▶ &nbsp;
-                        {vg.suggestions.map((s,si)=>(
-                          <span key={si} style={{marginRight:12,cursor:'pointer',textDecoration:'underline',color:'#b91c1c'}}
-                            onClick={()=>setCrIn(p=>({...p,frontG:s.gSym,backG:s.gSym}))}>
-                            {s.holes}홀: 앞뒤 각 {s.gSym}mm 적용
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
-            </div>
-          </div>
-
-          <button onClick={handleOptimize} disabled={!canOptimize} style={{
-            width:'100%',padding:'13px',fontSize:15,fontWeight:800,border:'none',borderRadius:8,
-            cursor:canOptimize?'pointer':'not-allowed',letterSpacing:'-0.3px',
-            background:canOptimize?'#0f172a':'#e2e8f0',color:canOptimize?'white':'#94a3b8',
-          }}>최적화 실행 →</button>
-        </>}
-
-        {/* ═══ 결과 탭 ═══ */}
-        {tab==='result'&&(
-          !results?(
-            <div style={{textAlign:'center',padding:60,color:'#94a3b8',fontSize:13}}>
-              입력 탭에서 절단 요구 입력 후 [최적화 실행]을 눌러주세요
-            </div>
-          ):(()=>{
-            // 규격별 그룹핑
-            const specGroups=[];
-            results.bins.forEach(bin=>{
-              let g=specGroups.find(x=>x.specKey===bin.specKey);
-              if(!g){g={specKey:bin.specKey,series:bin.series,number:bin.number,bins:[]};specGroups.push(g);}
-              g.bins.push(bin);
-            });
-
-            return(
-              <div ref={resultRef}>
-                {/* v8: 입력 변경 경고 */}
-                {isStale&&(
-                  <div className="no-print img-skip" style={{background:'#fffbeb',border:'1.5px solid #f59e0b',
-                    borderRadius:8,padding:'9px 14px',marginBottom:10,
-                    display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
-                    <span style={{fontSize:12,fontWeight:800,color:'#92400e'}}>
-                      ⚠ 입력이 변경되었습니다 — 아래 결과는 이전 입력 기준입니다
-                    </span>
-                    <button onClick={handleOptimize}
-                      style={{marginLeft:'auto',background:'#f59e0b',color:'white',border:'none',
-                        borderRadius:6,padding:'5px 14px',fontSize:12,fontWeight:800,cursor:'pointer'}}>
-                      ↻ 다시 최적화
-                    </button>
-                  </div>
-                )}
-
-                {/* v8: 원장 길이 비교 (3000 vs 4000) */}
-                <div className="no-print img-skip" style={{background:'white',border:'1px solid #e2e8f0',
-                  borderRadius:8,marginBottom:10,overflow:'hidden'}}>
-                  <button onClick={()=>setShowCompare(v=>!v)}
-                    style={{width:'100%',background:'none',border:'none',cursor:'pointer',
-                      padding:'9px 12px',display:'flex',alignItems:'center',gap:8,textAlign:'left'}}>
-                    <span style={{fontSize:11,fontWeight:800,color:'#94a3b8',letterSpacing:'1px'}}>
-                      📏 원장 길이 비교
-                    </span>
-                    <span style={{fontSize:10,color:'#cbd5e1'}}>같은 절단 요구를 원장 길이별로 재계산해 비교 (HSR·SR·SHS: 3000/4000 | SRS: 1600/1430/1420)</span>
-                    <span style={{marginLeft:'auto',fontSize:11,color:'#64748b'}}>{showCompare?'▲ 접기':'▼ 펼치기'}</span>
-                  </button>
-                  {showCompare&&(()=>{
-                    const minRem=n(settings.minRemainder);
-                    const hasStdCut=cutReqs.some(c=>!isSRS(c.series));
-                    const hasSrsCut=cutReqs.some(c=>isSRS(c.series));
-                    // 원장 길이 조합별 재계산
-                    const calc=(stdL,srsL)=>{
-                      const r=optimize(rawMats,cutReqs,settings.kerf,settings.minRemainder,stdL,srsL);
-                      let waste=0,reuse=0,totalIn=0;
-                      r.bins.forEach(b=>{
-                        totalIn+=n(b.length);
-                        if(b.remaining>=minRem)reuse+=b.remaining;else waste+=b.remaining;
-                      });
-                      return{bars:r.bins.length,autoCount:r.bins.filter(b=>b.autoAdded).length,
-                        waste:Math.round(waste),reuse:Math.round(reuse),
-                        totalIn:Math.round(totalIn),tooLong:r.tooLong.length};
-                    };
-                    // 판정: 초과요구 적은 쪽 > 폐기잔재 적은 쪽 > 총 투입 적은 쪽
-                    const pickBest=rows=>rows.reduce((b,c)=>{
-                      if(!b)return c;
-                      if(c.tooLong!==b.tooLong)return c.tooLong<b.tooLong?c:b;
-                      if(c.waste!==b.waste)return c.waste<b.waste?c:b;
-                      return c.totalIn<b.totalIn?c:b;
-                    },null);
-                    const CmpTable=({title2,rows,curL,onApply})=>{
-                      const best=pickBest(rows);
-                      return(
-                        <div style={{marginBottom:10}}>
-                          <div style={{fontSize:11,fontWeight:800,color:'#334155',marginBottom:4}}>{title2}</div>
-                          <table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
-                            <thead><tr style={{background:'#f8fafc'}}>
-                              {['원장 길이','투입 원장','폐기 잔재','재사용 잔재','총 투입 길이','초과 요구','판정',''].map((h,j)=>(
-                                <th key={j} style={{padding:'5px 10px',textAlign:j===0?'left':'right',
-                                  fontWeight:700,color:'#64748b',borderBottom:'1px solid #e2e8f0',fontSize:11}}>{h}</th>
-                              ))}
-                            </tr></thead>
-                            <tbody>
-                              {rows.map(c=>{
-                                const isBest=c===best;
-                                const isCur=n(curL)===c.L;
-                                return(
-                                  <tr key={c.L} style={{borderBottom:'1px solid #f1f5f9',background:isBest?'#f0fdf4':'white'}}>
-                                    <td style={{padding:'6px 10px',fontFamily:'monospace',fontWeight:800,fontSize:13}}>
-                                      {c.L}mm {isCur&&<span style={{fontSize:10,color:'#0369a1',fontWeight:700}}>(현재)</span>}
-                                    </td>
-                                    <td style={{padding:'6px 10px',textAlign:'right',fontFamily:'monospace'}}>{c.bars}개{c.autoCount>0?` (자동 ${c.autoCount})`:''}</td>
-                                    <td style={{padding:'6px 10px',textAlign:'right',fontFamily:'monospace',fontWeight:700,color:'#dc2626'}}>{c.waste}mm</td>
-                                    <td style={{padding:'6px 10px',textAlign:'right',fontFamily:'monospace',color:'#d97706'}}>{c.reuse}mm</td>
-                                    <td style={{padding:'6px 10px',textAlign:'right',fontFamily:'monospace'}}>{c.totalIn}mm</td>
-                                    <td style={{padding:'6px 10px',textAlign:'right',fontFamily:'monospace',color:c.tooLong>0?'#dc2626':'#94a3b8'}}>{c.tooLong}건</td>
-                                    <td style={{padding:'6px 10px',textAlign:'right'}}>
-                                      {isBest&&<span style={{background:'#dcfce7',color:'#166534',fontSize:11,fontWeight:800,borderRadius:4,padding:'2px 8px'}}>✓ 유리</span>}
-                                    </td>
-                                    <td style={{padding:'6px 10px',textAlign:'right'}}>
-                                      {!isCur&&(
-                                        <button onClick={()=>onApply(c.L)}
-                                          style={{background:'#0369a1',color:'white',border:'none',borderRadius:4,
-                                            padding:'3px 10px',fontSize:11,fontWeight:700,cursor:'pointer'}}>
-                                          이 길이로 재계산
-                                        </button>
-                                      )}
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
-                      );
-                    };
-                    const stdRows=hasStdCut?STD_LENGTHS.map(L=>({L,...calc(L,settings.srsLength)})):[];
-                    const srsRows=hasSrsCut?SRS_STD_LENGTHS.map(L=>({L,...calc(settings.stdLength,L)})):[];
-                    return(
-                      <div style={{borderTop:'1px solid #f1f5f9',padding:'10px 12px'}}>
-                        {hasStdCut&&<CmpTable title2="■ HSR·SR·SHS 원장 비교" rows={stdRows} curL={settings.stdLength} onApply={applyStd}/>}
-                        {hasSrsCut&&<CmpTable title2="■ SRS 계열 원장 비교 (1600 / 1430 / 1420)" rows={srsRows} curL={settings.srsLength} onApply={applySrs}/>}
-                        <div style={{fontSize:10,color:'#94a3b8',marginTop:2}}>
-                          ※ 초과 요구가 없는 쪽 → 폐기 잔재가 적은 쪽 → 총 투입 길이가 적은 쪽 순으로 추천합니다. 직접 입력한 원자재는 모든 비교에서 동일하게 우선 사용됩니다.
-                        </div>
-                      </div>
-                    );
-                  })()}
+                  ))}
                 </div>
-
-                {/* v8: 현장용 인쇄 전용 헤더 */}
-                <div className="print-only" style={{marginBottom:14}}>
-                  <div style={{fontSize:26,fontWeight:900,color:'#000',
-                    borderBottom:'3px solid #000',paddingBottom:6,marginBottom:10,letterSpacing:'-0.5px'}}>
-                    절단 작업 지시서
-                    <span style={{float:'right',fontSize:13,fontWeight:700,color:'#555',paddingTop:12}}>태광베어링</span>
-                  </div>
-                  <table style={{width:'100%',borderCollapse:'collapse',marginBottom:4}}>
-                    <tbody><tr>
-                      {[['작업번호',settings.workNo||'—'],['작업일',settings.workDate],
-                        ['담당자',settings.worker||'—'],['거래처',settings.customer||'—'],
-                        ['절단날 손실',settings.kerf+'mm'],['작업자 확인','　　　(인)'],
-                      ].map(([k2,v2])=>(
-                        <td key={k2} style={{border:'1.5px solid #000',padding:'6px 10px',verticalAlign:'top'}}>
-                          <div style={{fontSize:10,fontWeight:700,color:'#555',marginBottom:2}}>{k2}</div>
-                          <div style={{fontSize:16,fontWeight:800,color:'#000',fontFamily:'monospace'}}>{v2}</div>
-                        </td>
-                      ))}
-                    </tr></tbody>
-                  </table>
-                </div>
-
-                {/* 작업지시서 헤더 (화면용) */}
-                <div className="no-print" style={{background:'#0f172a',borderRadius:8,padding:'10px 14px',marginBottom:10,color:'white'}}>
-                  <div style={{fontSize:13,fontWeight:800,marginBottom:5}}>■ 절단 작업 지시서</div>
-                  <div style={{display:'flex',gap:14,fontSize:11,color:'#94a3b8',flexWrap:'wrap'}}>
-                    {[['작업번호',settings.workNo||'—'],['작업일',settings.workDate],
-                      ['담당자',settings.worker||'—'],['거래처',settings.customer||'—'],
-                      ['절단날손실',settings.kerf+'mm'],['표준원자재',settings.stdLength+'mm'],
-                      ...(cutReqs.some(c=>isSRS(c.series))?[['SRS원자재',settings.srsLength+'mm']]:[]),
-                    ].map(([k,v])=>(
-                      <span key={k}>{k}: <b style={{color:'white'}}>{v}</b></span>
-                    ))}
-                  </div>
-                </div>
-
-                {/* 규격별 섹션 */}
-                {specGroups.map((sg,si)=>{
-                  const pitch=PITCH_DB[sg.series]?.[sg.number]||'—';
-                  const col=SERIES_COLORS[sg.series]||'#334155';
-                  const patterns=groupPatterns(sg.bins);
-                  const totalBars=sg.bins.length;
-                  const autoBars=sg.bins.filter(b=>b.autoAdded).length;
-                  const totalEff=sg.bins.reduce((s,b)=>s+b.effectiveLength,0);
-                  const totalRem=sg.bins.reduce((s,b)=>s+b.remaining,0);
-                  const totalCuts=sg.bins.reduce((s,b)=>s+b.assignments.length,0);
-                  const eff=totalEff>0?((totalEff-totalRem)/totalEff*100).toFixed(1):'0';
-                  const reusableBins=sg.bins.filter(b=>b.remaining>=n(settings.minRemainder));
-                  const reusableSum=reusableBins.reduce((s,b)=>s+b.remaining,0);
-                  const firstBin=sg.bins[0];
-                  const stockLen=firstBin.length;
-                  const fG=firstBin.frontG; const bG=firstBin.backG;
-                  const effLen2=firstBin.effectiveLength;
-
-                  // 이 규격의 절단 요구만 필터
-                  const specCutReqs=cutReqs.filter(cr=>`${cr.series}${cr.number}`===sg.specKey);
-                  const specVerify=specCutReqs.map((cr,ci)=>{
-                    const ri=cutReqs.indexOf(cr);
-                    const required=ni(cr.qty)||1;
-                    const produced=results.bins.reduce((s,b)=>s+b.assignments.filter(a=>a.reqIdx===ri).length,0);
-                    return{...cr,required,produced,diff:produced-required};
-                  });
-                  // 이 규격 절단 색상맵
-                  const specColorKeys=specCutReqs.map(cr=>`${cr.series}${cr.number}-${cr.cutLength}`);
-                  
-                  // 자동배정 원자재 집계
-                  const autoSummary={};
-                  sg.bins.filter(b=>b.autoAdded).forEach(b=>{
-                    const k2=`${b.series}${b.number} ${b.length}mm`;
-                    autoSummary[k2]=(autoSummary[k2]||0)+1;
-                  });
-
-                  return(
-                    <div key={sg.specKey} className="p-spec-section" style={{marginBottom:20}}>
-
-                      {/* 규격 헤더 바 */}
-                      <div style={{background:'#1e3a5f',borderRadius:'8px 8px 0 0',
-                        padding:'8px 14px',display:'flex',alignItems:'center',
-                        gap:10,flexWrap:'wrap'}}>
-                        <span style={{color:'white',fontWeight:900,fontSize:14,fontFamily:'monospace'}}>
-                          ■ {sg.series}{sg.number}
-                        </span>
-                        <span style={{background:col,color:'white',fontSize:11,fontWeight:800,
-                          borderRadius:4,padding:'1px 8px',fontFamily:'monospace'}}>
-                          {pitch}mm
-                        </span>
-                        <span style={{color:'#94a3b8',fontSize:11,fontFamily:'monospace'}}>
-                          | {sg.series}{sg.number}-{stockLen}
-                          &nbsp;|&nbsp;원자재 {stockLen}mm
-                          &nbsp;|&nbsp;유효 {effLen2}mm
-                          {(n(fG)||n(bG))?` (앞G값=${fG} / 뒤G값=${bG})`:''}
-                          &nbsp;|&nbsp;{totalCuts}본
-                        </span>
-                        <span style={{marginLeft:'auto',fontWeight:800,fontSize:13,
-                          color:parseFloat(eff)>=90?'#4ade80':parseFloat(eff)>=75?'#fbbf24':'#f87171'}}>
-                          효율 {eff}%
-                        </span>
-                      </div>
-
-                      {/* 요약 통계 카드 */}
-                      <div style={{display:'grid',gridTemplateColumns:'repeat(5,1fr)',gap:6,
-                        background:'#f8fafc',padding:8,border:'1px solid #e2e8f0',borderTop:'none'}}>
-                        {[
-                          ['투입 원자재',`${totalBars}개${autoBars>0?` (자동${autoBars})`:''}`,'#0369a1'],
-                          ['재료 효율',`${eff}%`,parseFloat(eff)>=90?'#059669':parseFloat(eff)>=75?'#d97706':'#dc2626'],
-                          ['총 잔재',`${totalRem.toFixed(0)}mm`,'#64748b'],
-                          ['재사용 잔재',`${reusableBins.length}개 / ${reusableSum.toFixed(0)}mm`,'#d97706'],
-                          ['절단 패턴',`${patterns.length}패턴`,'#7c3aed'],
-                        ].map(([label,val,c])=>(
-                          <div key={label} style={{background:'white',borderRadius:6,padding:'8px 10px',
-                            textAlign:'center',border:'1px solid #e2e8f0'}}>
-                            <div style={{fontSize:10,color:'#94a3b8',fontWeight:700,marginBottom:3}}>{label}</div>
-                            <div style={{fontSize:14,fontWeight:800,color:c}}>{val}</div>
-                          </div>
-                        ))}
-                      </div>
-
-                      {/* 색상 범례 */}
-                      <div style={{background:'white',padding:'7px 12px',
-                        border:'1px solid #e2e8f0',borderTop:'none',
-                        display:'flex',flexWrap:'wrap',gap:8,alignItems:'center'}}>
-                        <span style={{fontSize:11,fontWeight:700,color:'#64748b'}}>색상 범례 ▶</span>
-                        {specCutReqs.map((cr,ci)=>{
-                          const ck=`${cr.series}${cr.number}-${cr.cutLength}`;
-                          const c2=colorMap[ck]||'#94a3b8';
-                          return(
-                            <div key={ci} style={{display:'flex',alignItems:'center',gap:4}}>
-                              <div style={{width:18,height:12,borderRadius:2,background:c2}}/>
-                              <span style={{fontSize:11,color:'#334155',fontFamily:'monospace',fontWeight:600}}>
-                                {cr.cutLength}L (앞{cr.frontG}/뒤{cr.backG})
-                              </span>
-                            </div>
-                          );
-                        })}
-                        {reusableBins.length>0&&(
-                          <div style={{display:'flex',alignItems:'center',gap:4}}>
-                            <div style={{width:18,height:12,borderRadius:2,background:'#fef9c3',border:'1px solid #fde68a'}}/>
-                            <span style={{fontSize:11,color:'#92400e',fontWeight:600}}>★재사용가능</span>
-                          </div>
-                        )}
-                        <div style={{display:'flex',alignItems:'center',gap:4}}>
-                          <div style={{width:18,height:12,borderRadius:2,background:'#f1f5f9',border:'1px solid #e2e8f0'}}/>
-                          <span style={{fontSize:11,color:'#94a3b8',fontWeight:600}}>폐기잔재</span>
-                        </div>
-                      </div>
-
-                      {/* 자동배정 안내 */}
-                      {autoBars>0&&(
-                        <div style={{background:'#fffbeb',padding:'8px 12px',
-                          border:'1px solid #fde68a',borderTop:'none'}}>
-                          <span style={{fontSize:11,fontWeight:800,color:'#92400e'}}>📦 준비 필요: </span>
-                          {Object.entries(autoSummary).map(([spec,cnt])=>(
-                            <span key={spec} style={{fontSize:12,color:'#78350f',fontFamily:'monospace',fontWeight:700,marginRight:12}}>
-                              {spec} × {cnt}개
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* 패턴별 인포그래픽 바 */}
-                      <div style={{border:'1px solid #e2e8f0',borderTop:'none',borderRadius:'0 0 0 0'}}>
-                        {/* 패턴 테이블 헤더 */}
-                        <div style={{display:'grid',gridTemplateColumns:'60px 50px 1fr 80px 90px',
-                          background:'#f8fafc',borderBottom:'1px solid #e2e8f0',
-                          padding:'5px 12px',gap:8,alignItems:'center'}}>
-                          {['패턴 No','반복(본)','절단 순서 — 왼쪽부터 순서대로 절단 → (칸 폭은 길이 비례 근사)','사용(mm)','잔재'].map((h,j)=>(
-                            <span key={j} style={{fontSize:10,fontWeight:700,color:'#64748b',
-                              textAlign:j>1?'right':'center'}}>{h}</span>
-                          ))}
-                        </div>
-
-                        {patterns.map((g2,pi)=>{
-                          const bin=g2.bin;
-                          const eff2=bin.effectiveLength;
-                          const reusable=bin.remaining>=n(settings.minRemainder);
-                          const used=eff2-bin.remaining;
-                          return(
-                            <div key={pi} className="p-pattern-row" style={{
-                              display:'grid',gridTemplateColumns:'60px 50px 1fr 80px 90px',
-                              gap:8,padding:'6px 12px',alignItems:'center',
-                              borderBottom:'1px solid #f1f5f9',
-                              background:pi%2===0?'white':'#fafafa'}}>
-                              {/* 패턴 번호 */}
-                              <div style={{textAlign:'center'}}>
-                                <span className="p-patnum" style={{background:'#0f172a',color:'#38bdf8',
-                                  fontWeight:800,fontSize:12,borderRadius:20,
-                                  width:28,height:28,display:'inline-flex',
-                                  alignItems:'center',justifyContent:'center'}}>
-                                  {pi+1}
-                                </span>
-                              </div>
-                              {/* 반복 본수 */}
-                              <div className="p-count" style={{textAlign:'center',fontWeight:800,fontSize:13,color:'#0f172a'}}>
-                                {g2.count}본
-                              </div>
-                              {/* 비주얼 바 */}
-                              <div>
-                                <div className="no-print" style={{display:'flex',height:46,borderRadius:4,
-                                  overflow:'hidden',boxShadow:'0 1px 3px rgba(0,0,0,0.1)'}}>
-                                  {bin.assignments.map((a,j)=>{
-                                    const ck=`${a.series}${a.number}-${a.cutLen}`;
-                                    const c3=colorMap[ck]||'#94a3b8';
-                                    return(
-                                      <div key={j} style={{flex:`${Math.max(1,a.need)} 1 36px`,minWidth:0,
-                                        background:c3,borderRight:'1.5px solid rgba(255,255,255,0.35)',
-                                        display:'flex',flexDirection:'column',alignItems:'center',
-                                        justifyContent:'center',overflow:'hidden'}}
-                                        title={`[${j+1}] ${a.series}${a.number} 절단(완성):${a.cutLen}mm 소요:${a.need}mm (kerf 포함)`}>
-                                        <span style={{fontSize:9,color:'rgba(255,255,255,0.75)',lineHeight:1}}>[{j+1}]</span>
-                                        <span style={{fontSize:10,color:'white',fontWeight:800,lineHeight:1.2,
-                                          whiteSpace:'nowrap',overflow:'hidden',maxWidth:'100%',
-                                          textAlign:'center',padding:'0 2px'}}>
-                                          {a.cutLen}L
-                                        </span>
-                                      </div>
-                                    );
-                                  })}
-                                  {bin.remaining>0&&(
-                                    <div style={{flex:`${Math.max(1,bin.remaining)} 1 26px`,minWidth:0,
-                                      background:reusable?'#fef9c3':'#f1f5f9',
-                                      display:'flex',flexDirection:'column',
-                                      alignItems:'center',justifyContent:'center',
-                                      borderLeft:'1px dashed #cbd5e1'}}>
-                                      <span style={{fontSize:9,color:reusable?'#92400e':'#94a3b8',
-                                        fontWeight:700,whiteSpace:'nowrap'}}>
-                                        {reusable?'★':''}{bin.remaining.toFixed(0)}mm
-                                      </span>
-                                      <span style={{fontSize:8,color:reusable?'#b45309':'#94a3b8'}}>
-                                        {reusable?'보관':'폐기'}
-                                      </span>
-                                    </div>
-                                  )}
-                                </div>
-                                {/* v8: 인쇄용 그룹 바 — 동일 길이 묶음(×N본) + 파단선 생략 기호 */}
-                                {(()=>{
-                                  const gs=[];
-                                  bin.assignments.forEach((a,j)=>{
-                                    const last=gs[gs.length-1];
-                                    if(last&&last.cutLen===a.cutLen&&last.series===a.series&&last.number===a.number){
-                                      last.cnt++;last.need+=a.need;last.to=j+1;
-                                    }else gs.push({...a,cnt:1,from:j+1,to:j+1});
-                                  });
-                                  return(
-                                    <div className="print-flex" style={{height:70,overflow:'hidden',
-                                      border:'1.8px solid #000',borderRadius:4}}>
-                                      {gs.map((g3,j)=>{
-                                        const ck=`${g3.series}${g3.number}-${g3.cutLen}`;
-                                        const c3=colorMap[ck]||'#94a3b8';
-                                        return(
-                                          <div key={j} style={{flex:`${Math.max(1,g3.need)} 1 84px`,minWidth:0,background:c3,
-                                            borderRight:'2px solid #000',position:'relative',overflow:'hidden',
-                                            display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center'}}>
-                                            {/* CAD식 파단선 (중간 생략) */}
-                                            {g3.cnt>1&&(
-                                              <span style={{position:'absolute',left:'76%',top:-5,bottom:-5,width:13,
-                                                transform:'skewX(-22deg)',background:'white',
-                                                borderLeft:'2.2px solid #000',borderRight:'2.2px solid #000'}}/>
-                                            )}
-                                            <span style={{fontSize:11,color:'white',fontWeight:700,lineHeight:1.1,position:'relative'}}>
-                                              [{g3.cnt>1?`${g3.from}~${g3.to}`:g3.from}]
-                                            </span>
-                                            <span style={{fontSize:17,color:'white',fontWeight:900,lineHeight:1.3,
-                                              whiteSpace:'nowrap',position:'relative',textShadow:'0 0 3px rgba(0,0,0,0.4)'}}>
-                                              {g3.cutLen}L{g3.cnt>1?` ×${g3.cnt}본`:''}
-                                            </span>
-                                          </div>
-                                        );
-                                      })}
-                                      {bin.remaining>0&&(
-                                        <div style={{flex:`${Math.max(1,bin.remaining)} 1 48px`,minWidth:0,
-                                          background:reusable?'#fef9c3':'#f1f5f9',
-                                          display:'flex',flexDirection:'column',
-                                          alignItems:'center',justifyContent:'center',
-                                          borderLeft:'2.5px dashed #000'}}>
-                                          <span style={{fontSize:14,fontWeight:900,color:'#000',whiteSpace:'nowrap'}}>
-                                            {reusable?'★':''}{bin.remaining.toFixed(0)}
-                                          </span>
-                                          <span style={{fontSize:11,fontWeight:700,color:'#000'}}>
-                                            {reusable?'보관':'폐기'}
-                                          </span>
-                                        </div>
-                                      )}
-                                    </div>
-                                  );
-                                })()}
-                                {/* 효율 미니바 */}
-                                <div className="no-print" style={{height:3,background:'#f1f5f9',borderRadius:2,marginTop:2}}>
-                                  <div style={{height:'100%',borderRadius:2,
-                                    width:`${Math.min(100,(used/eff2*100))}%`,
-                                    background:parseFloat(eff)>=90?'#22c55e':parseFloat(eff)>=75?'#f59e0b':'#ef4444'}}/>
-                                </div>
-                              </div>
-                              {/* 사용량 */}
-                              <div style={{textAlign:'right',fontFamily:'monospace',fontSize:12,fontWeight:700,color:'#0f172a'}}>
-                                {used.toFixed(0)}
-                              </div>
-                              {/* 잔재 */}
-                              <div className="p-rem" style={{textAlign:'right',fontFamily:'monospace',fontSize:12,
-                                fontWeight:700,color:reusable?'#d97706':'#ef4444'}}>
-                                {reusable?'★':''}{bin.remaining.toFixed(0)}mm
-                                <span style={{fontSize:10,color:reusable?'#b45309':'#94a3b8',marginLeft:3}}>
-                                  {reusable?'재사용':'폐기'}
-                                </span>
-                              </div>
-                              {/* v8: 인쇄용 완료 체크박스 */}
-                              <div className="print-only" style={{gridColumn:'1 / -1',padding:'2px 0 6px 68px'}}>
-                                <span style={{fontSize:12,fontWeight:700,color:'#000',marginRight:8}}>완료 확인 ▶</span>
-                                {Array.from({length:Math.min(g2.count,15)}).map((_,b)=>(
-                                  <span key={b} style={{display:'inline-block',width:17,height:17,
-                                    border:'1.8px solid #000',marginRight:6,verticalAlign:'middle'}}/>
-                                ))}
-                                {g2.count>15&&<span style={{fontSize:12,fontWeight:700,color:'#000'}}> … 총 {g2.count}본</span>}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      {/* 수량 검증 테이블 */}
-                      <div style={{background:'white',border:'1px solid #e2e8f0',
-                        borderTop:'none',borderRadius:'0 0 8px 8px',overflow:'hidden',marginBottom:4}}>
-                        <div style={{background:'#f8fafc',padding:'6px 14px',
-                          borderBottom:'1px solid #e2e8f0',fontSize:11,fontWeight:800,color:'#0f172a'}}>
-                          [ 수량 검증 — 정확 절단 확인 ]
-                        </div>
-                        <table className="p-verify" style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
-                          <thead>
-                            <tr style={{background:'#f8fafc'}}>
-                              {['No','규격','G값 (앞/뒤)','절단길이','소요길이','필요수량','생산수량','차이','상태'].map((h,j)=>(
-                                <th key={j} style={{padding:'5px 10px',textAlign:j<3?'left':'right',
-                                  fontWeight:700,color:'#64748b',
-                                  borderBottom:'1px solid #e2e8f0',fontSize:11}}>{h}</th>
-                              ))}
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {specVerify.map((v,vi)=>{
-                              const ok=v.diff===0;
-                              const ck=`${v.series}${v.number}-${v.cutLength}`;
-                              return(
-                                <tr key={vi} style={{borderBottom:'1px solid #f1f5f9',
-                                  background:ok?(vi%2===0?'white':'#fafafa'):'#fef2f2'}}>
-                                  <td style={{padding:'5px 10px',color:'#94a3b8'}}>{vi+1}</td>
-                                  <td style={{padding:'5px 10px'}}>
-                                    <div style={{display:'flex',alignItems:'center',gap:6}}>
-                                      <div style={{width:10,height:10,borderRadius:2,background:colorMap[ck]||'#94a3b8'}}/>
-                                      <span style={{fontWeight:800,color:col,fontFamily:'monospace'}}>
-                                        {v.series}{v.number}-{v.cutLength}L
-                                      </span>
-                                    </div>
-                                  </td>
-                                  <td style={{padding:'5px 10px',fontFamily:'monospace',color:'#64748b'}}>({v.frontG}/{v.backG})</td>
-                                  <td style={{padding:'5px 10px',textAlign:'right',fontFamily:'monospace',fontWeight:700}}>{v.cutLength}</td>
-                                  <td style={{padding:'5px 10px',textAlign:'right',fontFamily:'monospace',color:'#64748b'}}>{needLen(v.cutLength)}</td>
-                                  <td style={{padding:'5px 10px',textAlign:'right',fontFamily:'monospace'}}>{v.required}</td>
-                                  <td style={{padding:'5px 10px',textAlign:'right',fontFamily:'monospace',fontWeight:700}}>{v.produced}</td>
-                                  <td style={{padding:'5px 10px',textAlign:'right',fontFamily:'monospace',
-                                    color:ok?'#059669':v.diff>0?'#2563eb':'#dc2626',fontWeight:700}}>
-                                    {v.diff>0?'+':''}{v.diff}
-                                  </td>
-                                  <td style={{padding:'5px 10px',textAlign:'right'}}>
-                                    <span style={{background:ok?'#dcfce7':'#fef2f2',
-                                      color:ok?'#166534':'#dc2626',
-                                      fontSize:11,fontWeight:800,borderRadius:4,padding:'2px 8px'}}>
-                                      {ok?'✓ 정확':'✗ 불일치'}
-                                    </span>
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-
-                    </div>
-                  );
-                })}
-
-                {/* 길이 초과 경고 */}
-                {results.tooLong.length>0&&(
-                  <div style={{background:'#fef2f2',borderRadius:8,padding:'10px 14px',
-                    marginBottom:10,border:'1px solid #fecaca'}}>
-                    <div style={{fontWeight:800,color:'#dc2626',marginBottom:6,fontSize:13}}>
-                      ⚠️ 원자재 길이를 초과하는 절단 요구 {results.tooLong.length}건
-                    </div>
-                    {results.tooLong.map((u,j)=>(
-                      <div key={j} style={{fontSize:12,color:'#991b1b',marginBottom:2}}>
-                        · {u.series}{u.number} 절단길이 {u.cutLen}mm — 자동배정 원자재 {u.capL||settings.stdLength}mm 초과 (요구 #{u.reqIdx+1})
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <div className="no-print img-skip" style={{display:'flex',gap:8}}>
-                  <button onClick={()=>window.print()}
-                    style={{flex:2,padding:11,fontSize:14,fontWeight:700,border:'none',
-                      borderRadius:8,background:'#1e293b',color:'white',cursor:'pointer'}}>
-                    🖨 현장용 인쇄
-                  </button>
-                  <button onClick={saveImage}
-                    style={{flex:2,padding:11,fontSize:14,fontWeight:700,border:'none',
-                      borderRadius:8,background:'#0369a1',color:'white',cursor:'pointer'}}>
-                    📷 이미지 저장
-                  </button>
-                  <button onClick={resetAll}
-                    style={{flex:1,padding:11,fontSize:14,fontWeight:700,
-                      border:'1.5px solid #fca5a5',borderRadius:8,
-                      background:'white',color:'#dc2626',cursor:'pointer'}}>
-                    🗑 새 작업
-                  </button>
-                </div>
+                {cuts.length > 0 && <div style={{ fontSize: 11, color: '#444', marginTop: 2 }}>절단 위치(앞끝 기준, 날 두께 제외): {cuts.join(' / ')} mm</div>}
               </div>
             );
-          })()
-        )}
-
-        {/* ═══ 피치 DB 탭 ═══ */}
-        {tab==='pitch'&&(
-          <div style={{background:'white',borderRadius:8,padding:'12px 14px',border:'1px solid #e2e8f0'}}>
-            <div style={{fontWeight:800,fontSize:13,color:'#0f172a',marginBottom:4}}>규격별 피치 기준표</div>
-            <div style={{fontSize:11,color:'#94a3b8',marginBottom:12}}>
-              피치 = 볼트 홀 간격(mm) | G값은 별도 직접 입력
-            </div>
-            {Object.entries(PITCH_DB).filter(([series])=>series!=='SRSW').map(([series,nums])=>(
-              <div key={series} style={{marginBottom:14}}>
-                <div style={{fontWeight:800,color:SERIES_COLORS[series],marginBottom:5,fontFamily:'monospace',fontSize:13}}>{series}</div>
-                <table style={{borderCollapse:'collapse',fontSize:12}}>
-                  <thead><tr>
-                    <th style={{padding:'4px 12px',background:'#f8fafc',border:'1px solid #e2e8f0',fontWeight:700,color:'#64748b',fontSize:11}}>번호</th>
-                    {Object.keys(nums).map(num=>(
-                      <th key={num} style={{padding:'4px 14px',background:'#f8fafc',border:'1px solid #e2e8f0',fontFamily:'monospace',fontWeight:700,color:'#334155'}}>{num}</th>
-                    ))}
-                  </tr></thead>
-                  <tbody><tr>
-                    <td style={{padding:'4px 12px',border:'1px solid #e2e8f0',fontWeight:700,color:'#64748b',fontSize:11}}>피치(mm)</td>
-                    {Object.values(nums).map((p,j)=>(
-                      <td key={j} style={{padding:'4px 14px',border:'1px solid #e2e8f0',textAlign:'right',
-                        fontFamily:'monospace',fontWeight:700,color:SERIES_COLORS[series]}}>{p}</td>
-                    ))}
-                  </tr></tbody>
-                </table>
-              </div>
-            ))}
-          </div>
-        )}
-
+          })}
+          {pl.failed.length > 0 && <div style={{ border: B, borderTop: 'none', padding: 8, fontSize: 13, color: '#b91c1c', fontWeight: 700 }}>
+            배치 불가: {pl.failed.map(f => `${fmt(f.len)}L(${fmt(f.fG)}/${fmt(f.bG)})`).join(', ')} — 수동 확인
+          </div>}
+        </div>
+      ))}
+      {outItems.length > 0 && (
+        <div style={{ border: B, padding: 8, fontSize: 13 }}>
+          <b>계획 제외 품목</b>
+          {outItems.map((it, i) => <div key={i}>· {itemText(it)} {it.qty}EA — {it.msg}</div>)}
+        </div>
+      )}
+      <div style={{ fontSize: 11, color: '#444', marginTop: 10, lineHeight: 1.5 }}>
+        ※ G값은 요청값보다 0.5mm 내외 짧게 절단, 절단 후 면취. 잔여 표기는 공칭값이며 날 두께(1~1.5mm)만큼 앞G가 짧을 수 있으니 실물 확인.
       </div>
     </div>
   );
 }
 
+// ── 화면 맞춤 미리보기 ──
+function Scaled({ children, h = 1123 }) {
+  const ref = useRef(null);
+  const [w, setW] = useState(360);
+  useEffect(() => {
+    if (!ref.current) return;
+    const ro = new ResizeObserver(e => setW(e[0].contentRect.width));
+    ro.observe(ref.current);
+    return () => ro.disconnect();
+  }, []);
+  const s = w / 794;
+  return (
+    <div ref={ref} style={{ width: '100%', height: h * s, overflow: 'hidden', border: `1px solid ${C.line}`, borderRadius: 6, marginBottom: 10 }}>
+      <div style={{ width: 794, transform: `scale(${s})`, transformOrigin: 'top left' }}>{children}</div>
+    </div>
+  );
+}
 
-    const root = ReactDOM.createRoot(document.getElementById('root'));
-    root.render(React.createElement(App));
+// ════ 메인 ════
+function App() {
+  const [info, setInfo] = useState(EMPTY_INFO);
+  const [orderText, setOrderText] = useState('');
+  const [stockText, setStockText] = useState('');
+  const [rawCfg, setRawCfg] = useState({});
+  const [minTrim, setMinTrim] = useState(5);
+  const [attachPlan, setAttachPlan] = useState(true);
+  const [history, setHistory] = useState([]);
+  const [showHist, setShowHist] = useState(false);
+  const [showPreview, setShowPreview] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const loaded = useRef(false);
+  const pagesRef = useRef(null);
+
+  useEffect(() => {
+    try {
+      const d = JSON.parse(localStorage.getItem('lmcut9_draft') || 'null');
+      if (d) {
+        if (d.info) setInfo({ ...EMPTY_INFO, ...d.info });
+        if (typeof d.orderText === 'string') setOrderText(d.orderText);
+        if (typeof d.stockText === 'string') setStockText(d.stockText);
+        if (d.rawCfg) setRawCfg(d.rawCfg);
+        if (d.minTrim != null) setMinTrim(d.minTrim);
+        if (d.attachPlan != null) setAttachPlan(d.attachPlan);
+      }
+      const h = JSON.parse(localStorage.getItem('lmcut9_history') || '[]');
+      if (Array.isArray(h)) setHistory(h);
+    } catch (e) {}
+    loaded.current = true;
+  }, []);
+  useEffect(() => {
+    if (!loaded.current) return;
+    try { localStorage.setItem('lmcut9_draft', JSON.stringify({ info, orderText, stockText, rawCfg, minTrim, attachPlan })); } catch (e) {}
+  }, [info, orderText, stockText, rawCfg, minTrim, attachPlan]);
+
+  const items = useMemo(() => orderText.split('\n').map(parseOrderLine).filter(Boolean)
+    .map((x, i) => x.kind === 'item' ? { ...checkItem(x), line: i } : x), [orderText]);
+  const stocks = useMemo(() => stockText.split('\n').map(parseStockLine).filter(Boolean), [stockText]);
+  const plans = useMemo(() => buildPlan(items, stocks, rawCfg, Number(minTrim) || 0), [items, stocks, rawCfg, minTrim]);
+
+  const realItems = items.filter(i => i.kind === 'item');
+  const skipped = items.filter(i => i.kind === 'skip');
+  const outItems = realItems.filter(i => i.status === 'out');
+  const errCount = realItems.filter(i => i.status === 'err').length;
+  const colorIdx = {}; realItems.forEach((it, i) => { colorIdx[it.line] = PALETTE[i % PALETTE.length]; });
+  const colorOf = line => colorIdx[line] || '#64748b';
+
+  const notes = useMemo(() => {
+    const cut = plans.map(p => `${p.spec.key}: ${[rawCountText(p.rawCount), ...p.stockUsed.map(s => '자투리 ' + s.replace(p.spec.key + '-', ''))].filter(Boolean).join(', ')}`).join('\n');
+    const ins = plans.flatMap(p => p.remainders.map(r => r.label + (r.bad ? '(악성)' : '')));
+    const outs = plans.flatMap(p => p.stockUsed);
+    const stock = [ins.length ? '입고 ' + ins.join(', ') : '', outs.length ? '출고 ' + outs.join(', ') : ''].filter(Boolean).join('\n');
+    return { cut, stock };
+  }, [plans]);
+
+  const setI = (k, v) => setInfo(s => ({ ...s, [k]: v }));
+  const setMode = (key, mode) => setRawCfg(c => ({ ...c, [key]: { ...(c[key] || {}), mode } }));
+  const setRawG = (key, g) => setRawCfg(c => ({ ...c, [key]: { ...(c[key] || {}), g } }));
+
+  const pushHistory = () => {
+    const en = { id: uid(), savedAt: new Date().toLocaleString('ko-KR', { hour12: false }), info, orderText, stockText, rawCfg,
+      sum: `${realItems.length}종 ${realItems.reduce((s, i) => s + i.qty, 0)}EA` };
+    const h = [en, ...history.filter(x => !(x.info.customer === info.customer && x.orderText === orderText))].slice(0, 20);
+    setHistory(h);
+    try { localStorage.setItem('lmcut9_history', JSON.stringify(h)); } catch (e) {}
+  };
+  const loadHist = en => { setInfo({ ...EMPTY_INFO, ...en.info }); setOrderText(en.orderText); setStockText(en.stockText || ''); setRawCfg(en.rawCfg || {}); setShowHist(false); window.scrollTo(0, 0); };
+  const delHist = id => { const h = history.filter(x => x.id !== id); setHistory(h); try { localStorage.setItem('lmcut9_history', JSON.stringify(h)); } catch (e) {} };
+
+  const resetAll = () => {
+    if (!window.confirm('새 작업을 시작할까요? 입력 내용이 지워집니다. (이력·요청인 이름은 유지)')) return;
+    setInfo({ ...EMPTY_INFO, requester: info.requester }); setOrderText(''); setStockText(''); setRawCfg({});
+    window.scrollTo(0, 0);
+  };
+
+  const fileBase = `작업요청서_${safeName(info.customer) || '발주처'}_${(info.orderDate || todayISO()).replace(/-/g, '').slice(2)}`;
+
+  const savePdf = async () => {
+    if (!window.html2canvas || !window.jspdf) { alert('PDF 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인하세요.'); return; }
+    setBusy(true);
+    try {
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+      const pages = pagesRef.current.querySelectorAll('.a4');
+      let first = true;
+      for (const pg of pages) {
+        const cv = await html2canvas(pg, { scale: 2, backgroundColor: '#ffffff' });
+        const pageH = Math.floor(cv.width * 297 / 210);
+        for (let y = 0; y < cv.height - 4; y += pageH) {
+          const h = Math.min(pageH, cv.height - y);
+          const part = document.createElement('canvas');
+          part.width = cv.width; part.height = pageH;
+          const ctx = part.getContext('2d');
+          ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, part.width, part.height);
+          ctx.drawImage(cv, 0, y, cv.width, h, 0, 0, cv.width, h);
+          if (!first) doc.addPage();
+          doc.addImage(part.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 210, 297);
+          first = false;
+        }
+      }
+      doc.save(fileBase + '.pdf');
+      pushHistory();
+    } catch (e) { alert('PDF 저장 중 오류: ' + e.message); }
+    setBusy(false);
+  };
+  const doPrint = () => { pushHistory(); setTimeout(() => window.print(), 50); };
+
+  const canOut = realItems.length > 0;
+
+  return (
+    <>
+      <div className="app" style={{ background: C.bg, minHeight: '100vh', paddingBottom: 90, fontFamily: '"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif', color: C.ink }}>
+        <div style={{ background: 'linear-gradient(135deg,#0ea5e9,#38bdf8)', color: 'white', padding: '14px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div>
+            <div style={{ fontSize: 17, fontWeight: 900, letterSpacing: '-0.5px' }}>레일 절단 · 작업 요청서 <span style={{ fontSize: 11, opacity: .85 }}>v9</span></div>
+            <div style={{ fontSize: 11, opacity: .9, marginTop: 2 }}>주문 붙여넣기 → 절단 계획 → PDF | 태광베어링</div>
+          </div>
+          <button onClick={resetAll} style={{ background: 'rgba(255,255,255,.2)', color: 'white', border: '1px solid rgba(255,255,255,.5)', borderRadius: 8, padding: '7px 12px', fontSize: 13, fontWeight: 700 }}>새 작업</button>
+        </div>
+
+        <div style={{ maxWidth: 760, margin: '0 auto', padding: 12 }}>
+
+          {history.length > 0 && (
+            <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
+              <button onClick={() => setShowHist(v => !v)} style={{ width: '100%', background: 'none', border: 'none', padding: '11px 14px', display: 'flex', fontSize: 13, fontWeight: 700, color: C.sub }}>
+                📂 지난 요청서 {history.length}건 <span style={{ marginLeft: 'auto' }}>{showHist ? '접기 ▲' : '펼치기 ▼'}</span>
+              </button>
+              {showHist && history.map(en => (
+                <div key={en.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 14px', borderTop: `1px solid ${C.skyL}`, fontSize: 13 }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 800 }}>{en.info.customer || '(발주처 없음)'} <span style={{ fontWeight: 500, color: C.sub }}>{en.sum}</span></div>
+                    <div style={{ fontSize: 11, color: '#94a3b8' }}>{en.savedAt}</div>
+                  </div>
+                  <button onClick={() => loadHist(en)} style={{ background: C.sky, color: 'white', border: 'none', borderRadius: 6, padding: '6px 10px', fontSize: 12, fontWeight: 700 }}>불러오기</button>
+                  <button onClick={() => delHist(en.id)} style={{ background: 'none', border: '1px solid #fecaca', color: '#ef4444', borderRadius: 6, padding: '6px 8px', fontSize: 12 }}>삭제</button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* ① 주문 */}
+          <div style={card}>
+            <div style={h2}>① 주문 붙여넣기</div>
+            <textarea value={orderText} onChange={e => setOrderText(e.target.value)} rows={5}
+              placeholder={'카톡·메일 주문 문구를 그대로 붙여 넣으세요\n예) ' + SAMPLE.split('\n').join('\n    ')}
+              style={{ ...inp, fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 14, resize: 'vertical' }} />
+            {!orderText && <button onClick={() => setOrderText(SAMPLE)} style={{ marginTop: 6, background: 'none', border: 'none', color: C.skyD, fontSize: 12, textDecoration: 'underline' }}>예시 넣어보기</button>}
+            {realItems.length > 0 && (
+              <div style={{ marginTop: 10 }}>
+                {realItems.map((it, i) => {
+                  const [bg, fg, t] = STATUS[it.status];
+                  return (
+                    <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '7px 0', borderTop: i ? `1px dashed ${C.line}` : 'none' }}>
+                      <span style={{ width: 10, height: 10, borderRadius: 3, background: colorOf(it.line), marginTop: 5, flexShrink: 0 }} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 13.5, fontWeight: 700, wordBreak: 'break-all' }}>
+                          {itemText(it)} <span style={{ color: C.skyD }}>× {it.qty}EA</span>
+                        </div>
+                        {it.msg && <div style={{ fontSize: 12, color: fg, marginTop: 2 }}>{it.msg}</div>}
+                      </div>
+                      <span style={chip(bg, fg)}>{t}</span>
+                    </div>
+                  );
+                })}
+                <div style={{ fontSize: 12, color: C.sub, marginTop: 6 }}>
+                  {realItems.length}종 · {realItems.reduce((s, i) => s + i.qty, 0)}EA
+                  {errCount > 0 && <b style={{ color: '#dc2626' }}> · 오류 {errCount}건은 주문 문구를 고쳐 주세요</b>}
+                  {skipped.length > 0 && <span> · 형번 없는 줄 {skipped.length}개 무시</span>}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* ② 작업 정보 */}
+          <div style={card}>
+            <div style={h2}>② 작업 정보</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div><span style={lbl}>발주처명</span><input style={inp} value={info.customer} onChange={e => setI('customer', e.target.value)} /></div>
+              <div><span style={lbl}>작업 요청인</span><input style={inp} value={info.requester} onChange={e => setI('requester', e.target.value)} /></div>
+              <div><span style={lbl}>발주 일자</span><input type="date" style={inp} value={info.orderDate} onChange={e => setI('orderDate', e.target.value)} /></div>
+              <div><span style={lbl}>요청 납기</span><input type="date" style={inp} value={info.dueDate} onChange={e => setI('dueDate', e.target.value)} /></div>
+              <div style={{ gridColumn: '1 / -1' }}><span style={lbl}>발주 비고</span><input style={inp} value={info.orderNote} onChange={e => setI('orderNote', e.target.value)} /></div>
+              <div style={{ gridColumn: '1 / -1' }}><span style={lbl}>비고 (의뢰자 요청사항)</span><textarea rows={2} style={{ ...inp, resize: 'vertical' }} value={info.clientNote} onChange={e => setI('clientNote', e.target.value)} placeholder="예) 레이던트 처리, 하부탭 추가(도면 첨부)" /></div>
+            </div>
+          </div>
+
+          {/* ③ 자투리 */}
+          <div style={card}>
+            <div style={h2}>③ 쓸 자투리 <span style={{ fontSize: 12, fontWeight: 600, color: C.sub }}>(선택)</span></div>
+            <div style={{ fontSize: 12, color: C.sub, marginBottom: 6 }}>ERP에서 확인한 자투리만 적으면 원장보다 먼저 씁니다. 저장·관리할 필요 없음.</div>
+            <textarea value={stockText} onChange={e => setStockText(e.target.value)} rows={2}
+              placeholder={'SHS25-1990L(40/30)\nHSR25-1270L(40/30) x2'}
+              style={{ ...inp, fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 14, resize: 'vertical' }} />
+            {stocks.length > 0 && <div style={{ marginTop: 6, display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+              {stocks.map((s, i) => s.ok
+                ? <span key={i} style={chip(C.skyL, C.skyD)}>{s.label}{s.qty > 1 ? ` ×${s.qty}` : ''}{plans.some(p => p.spec.key === s.spec.key) ? '' : ' (해당 주문 없음)'}</span>
+                : <span key={i} style={chip('#fee2e2', '#991b1b')}>{s.raw} — {s.msg}</span>)}
+            </div>}
+          </div>
+
+          {/* ④ 절단 계획 */}
+          {plans.length > 0 && (
+            <div style={card}>
+              <div style={h2}>④ 절단 계획</div>
+              {plans.map(pl => {
+                const cfg = rawCfg[pl.spec.key] || {};
+                return (
+                  <div key={pl.spec.key} style={{ marginBottom: 16 }}>
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: 16, fontWeight: 900 }}>{pl.spec.key}</span>
+                      <span style={{ fontSize: 12, color: C.sub }}>피치 {pl.spec.pitch}</span>
+                      <span style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 800, color: C.skyD }}>
+                        {[rawCountText(pl.rawCount), pl.stockUsed.length ? `자투리 ${pl.stockUsed.length}개` : ''].filter(Boolean).join(' + ') || '-'}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 8 }}>
+                      {pl.compare.map(c => {
+                        const sel = pl.mode === c.mode;
+                        return (
+                          <button key={c.mode} onClick={() => setMode(pl.spec.key, c.mode)} style={{
+                            border: sel ? `2px solid ${C.sky}` : `1.5px solid ${C.line}`, background: sel ? C.skyL : 'white',
+                            borderRadius: 8, padding: '5px 9px', fontSize: 12, textAlign: 'left', lineHeight: 1.3 }}>
+                            <b style={{ color: sel ? C.skyD : C.ink }}>{c.mode === 'auto' ? '자동' : c.mode + 'L'}</b><br />
+                            <span style={{ color: C.sub }}>원장 {c.rawTotal}{c.bad ? <b style={{ color: '#dc2626' }}> · 악성 {c.bad}</b> : ''}{c.failed ? <b style={{ color: '#dc2626' }}> · 불가 {c.failed}</b> : ''}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {pl.bars.map((bar, bi) => {
+                      const { steps } = cutSteps(bar);
+                      return (
+                        <div key={bi} style={{ marginBottom: 10 }}>
+                          <div style={{ fontSize: 12.5, fontWeight: 800, marginBottom: 3 }}>
+                            #{bi + 1} {bar.src === 'raw' ? `원장 ${bar.L}L (G${fmt(bar.f)}/${fmt(bar.b)})` : <span style={{ color: '#059669' }}>자투리 {bar.label}</span>}
+                          </div>
+                          <BarDiagram bar={bar} colorOf={colorOf} />
+                          <div style={{ fontSize: 12, marginTop: 4, lineHeight: 1.55 }}>
+                            {steps.map((s, i) => (
+                              <span key={i} style={{ marginRight: 10, whiteSpace: 'nowrap', display: 'inline-block',
+                                color: s.t === 'bad' ? '#dc2626' : s.t === 'scrap' ? '#94a3b8' : s.t === 'rem' ? C.skyD : C.ink, fontWeight: s.t === 'piece' ? 700 : 500 }}>
+                                {s.t === 'piece' && <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: colorOf(s.line), marginRight: 3 }} />}{s.text}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {pl.failed.length > 0 && <div style={{ fontSize: 12, color: '#dc2626', fontWeight: 700 }}>배치 불가 {pl.failed.length}개 — 원장 길이를 바꾸거나 수동 확인</div>}
+                    {pl.badCount > 0 && <div style={{ fontSize: 12, color: '#dc2626', marginTop: 2 }}>⚠ 악성재고 기준 미만 잔여 {pl.badCount}개 — 위 버튼으로 다른 원장 길이와 비교해 보세요</div>}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, fontSize: 12, color: C.sub }}>
+                      원장 끝단 G
+                      <input value={cfg.g ?? ''} onChange={e => setRawG(pl.spec.key, e.target.value.replace(/[^0-9.]/g, ''))} placeholder="자동"
+                        style={{ ...inp, width: 64, padding: '4px 6px', fontSize: 13 }} /> mm <span style={{ color: '#94a3b8' }}>(비우면 피치로 자동)</span>
+                    </div>
+                  </div>
+                );
+              })}
+              {outItems.length > 0 && <div style={{ fontSize: 12, color: C.sub, borderTop: `1px dashed ${C.line}`, paddingTop: 8 }}>
+                계획 제외: {outItems.map(o => `${o.model} ${fmt(o.len)}L${o.T ? 'T' : ''}`).join(', ')}
+              </div>}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 12, color: C.sub }}>
+                자투리 끝단 최소 정리
+                <input value={minTrim} onChange={e => setMinTrim(e.target.value.replace(/[^0-9.]/g, ''))} style={{ ...inp, width: 52, padding: '4px 6px', fontSize: 13 }} /> mm
+              </div>
+            </div>
+          )}
+
+          {/* ⑤ 미리보기 */}
+          {canOut && (
+            <div style={card}>
+              <div style={{ ...h2, marginBottom: 6 }}>
+                ⑤ 작업 요청서 미리보기
+                <label style={{ marginLeft: 'auto', fontSize: 12, fontWeight: 600, color: C.sub, display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <input type="checkbox" checked={attachPlan} onChange={e => setAttachPlan(e.target.checked)} /> 절단 계획서 첨부
+                </label>
+              </div>
+              <button onClick={() => setShowPreview(v => !v)} style={{ background: 'none', border: 'none', color: C.skyD, fontSize: 12, marginBottom: 6 }}>{showPreview ? '미리보기 접기 ▲' : '미리보기 펼치기 ▼'}</button>
+              {showPreview && <>
+                <Scaled><FormPage info={info} items={items} notes={notes} /></Scaled>
+                {attachPlan && plans.length > 0 && <Scaled h={1123}><PlanPage info={info} plans={plans} colorOf={colorOf} outItems={outItems} /></Scaled>}
+              </>}
+            </div>
+          )}
+        </div>
+
+        {canOut && (
+          <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, background: 'white', borderTop: `1px solid ${C.line}`, padding: '10px 12px', display: 'flex', gap: 8, justifyContent: 'center', boxShadow: '0 -2px 10px rgba(14,165,233,.12)' }}>
+            <button onClick={savePdf} disabled={busy} style={{ flex: 1, maxWidth: 360, background: C.sky, color: 'white', border: 'none', borderRadius: 10, padding: '13px', fontSize: 16, fontWeight: 900 }}>
+              {busy ? '만드는 중…' : '📄 PDF 저장'}
+            </button>
+            <button onClick={doPrint} style={{ flex: '0 0 96px', background: 'white', color: C.skyD, border: `2px solid ${C.sky}`, borderRadius: 10, fontSize: 15, fontWeight: 800 }}>🖨 인쇄</button>
+          </div>
+        )}
+      </div>
+
+      {/* 인쇄·PDF용 원본 페이지 (화면 밖) */}
+      <div id="pages" ref={pagesRef}>
+        {canOut && <FormPage info={info} items={items} notes={notes} />}
+        {canOut && attachPlan && plans.length > 0 && <PlanPage info={info} plans={plans} colorOf={colorOf} outItems={outItems} />}
+      </div>
+    </>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+
   </script>
-  <!-- v8.1 (2026-07-16): SRS W타입 표기 통합(SRS15W) · SRS 전용 원장(1600/1430/1420) 자동배정 · kerf 이중반영 수정 -->
+  <!-- v9 (2026-12-13): 주문 붙여넣기 → 피치 기준 절단 계획 → 사내 양식 작업 요청서 PDF -->
 </body>
 </html>
