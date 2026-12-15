@@ -4,7 +4,7 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <meta name="theme-color" content="#0ea5e9"/>
-  <title>레일 절단 · 작업 요청서 v9.4</title>
+  <title>레일 절단 · 작업 요청서 v9.5</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
@@ -404,6 +404,31 @@ const uid = () => Math.random().toString(36).slice(2, 8);
 const safeName = s => String(s || '').replace(/[^0-9A-Za-z가-힣ㄱ-ㅎㅏ-ㅣ _.\-]/g, '').trim();
 const itemText = it => `${it.model}+${fmt(it.len)}L${it.T ? 'T' : ''}(G:${it.fG != null ? fmt(it.fG) : '?'}/${it.bG != null ? fmt(it.bG) : '?'})`;
 
+const STEPS = ['절단 레일 확인', '절단', '면취', '외주가공 출고', '외주가공 입고', '조립', '포장', '출하', '잔여 재고 입출'];
+const REC_KEY = 'lmcut9_records';
+const loadRecords = () => { try { const r = JSON.parse(localStorage.getItem(REC_KEY) || '[]'); return Array.isArray(r) ? r : []; } catch (e) { return []; } };
+const storeRecords = r => { try { localStorage.setItem(REC_KEY, JSON.stringify(r)); return true; } catch (e) { alert('저장 공간이 부족합니다. 이력을 엑셀/백업 파일로 내보낸 뒤 오래된 이력을 지워 주세요.'); return false; } };
+const nextNo = (recs, iso) => {
+  const p = (iso || todayISO()).replace(/-/g, '').slice(2) + '-';
+  const n = recs.filter(r => (r.no || '').startsWith(p)).map(r => parseInt(r.no.slice(p.length)) || 0);
+  return p + String((n.length ? Math.max(...n) : 0) + 1).padStart(2, '0');
+};
+const stepDone = st => !!(st && st.date);
+function recStatus(r) {
+  const pg = r.progress || {};
+  if (stepDone(pg['출하']) || r.doneDate) return 'done';
+  if (r.info?.dueDate && r.info.dueDate < todayISO()) return 'late';
+  if (!STEPS.some(s => stepDone(pg[s]))) return 'wait';
+  return 'doing';
+}
+const REC_ST = { wait: ['#f1f5f9', '#475569', '대기'], doing: ['#e0f2fe', '#0369a1', '진행중'], late: ['#fee2e2', '#b91c1c', '납기지남'], done: ['#dcfce7', '#166534', '완료'] };
+const dday = iso => { if (!iso) return ''; const d = Math.round((new Date(iso) - new Date(todayISO())) / 86400000); return d === 0 ? 'D-day' : d > 0 ? `D-${d}` : `D+${-d}`; };
+let xlsxLoading = null;
+const loadXlsx = () => window.XLSX ? Promise.resolve() : (xlsxLoading = xlsxLoading || new Promise((res, rej) => {
+  const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+  sc.onload = res; sc.onerror = () => { xlsxLoading = null; rej(new Error('엑셀 라이브러리를 불러오지 못했습니다')); }; document.head.appendChild(sc);
+}));
+
 const EMPTY_INFO = { customer: '', requester: '', orderDate: todayISO(), dueDate: '', orderNote: '', clientNote: '' };
 const SAMPLE = 'SHS25LC2SS+625L(G:20/5) 1EA\nSHS25LC2SS+1080L(G:20/40) 1EA\nSHS25LC2SS+1190L(G:20/30) 1EA';
 
@@ -459,11 +484,12 @@ function cutSteps(bar) {
 
 // ── A4 1쪽: 작업 요청서 (사내 양식) ──
 const B = '1.5px solid #000';
-function FormPage({ info, items, notes }) {
+function FormPage({ info, items, notes, docNo, progress }) {
+  const pg = progress || {};
   const td = (ex = {}) => ({ border: B, padding: '4px 8px', fontSize: 15, textAlign: 'center', verticalAlign: 'middle', ...ex });
   const listItems = items.filter(i => i.kind === 'item');
   const fs = listItems.length > 14 ? 12 : listItems.length > 10 ? 14 : 16;
-  const rows = ['절단 레일 확인', '절단', '면취', '외주가공 출고', '외주가공 입고', '조립', '포장', '출하', '잔여 재고 입출'];
+  const rows = STEPS;
   return (
     <div className="a4" style={{ width: 794, height: 1123, background: 'white', padding: '34px 46px 20px', color: '#000',
       fontFamily: '"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif', boxSizing: 'border-box', overflow: 'hidden' }}>
@@ -471,7 +497,10 @@ function FormPage({ info, items, notes }) {
         <div style={{ width: 380 }}>
           <div style={{ border: '2px solid #000', boxShadow: '3px 3px 0 #000', height: 84, display: 'flex', alignItems: 'center', justifyContent: 'center',
             fontSize: 30, fontWeight: 900, letterSpacing: 4 }}>작업 요청서</div>
-          <div style={{ fontSize: 14, marginTop: 18, letterSpacing: 1 }}>아래와 같이 작업지시서를 제출합니다.</div>
+          <div style={{ fontSize: 14, marginTop: 18, letterSpacing: 1, display: 'flex', justifyContent: 'space-between' }}>
+            <span>아래와 같이 작업지시서를 제출합니다.</span>
+            {docNo && <span style={{ fontSize: 12, letterSpacing: 0, fontFamily: 'Arial,sans-serif' }}>No. {docNo}</span>}
+          </div>
         </div>
         <table style={{ borderCollapse: 'collapse', width: 300, border: '2px solid #000' }}>
           <tbody>
@@ -521,10 +550,12 @@ function FormPage({ info, items, notes }) {
           <tr style={{ height: 26 }}><td colSpan={4} style={td({ letterSpacing: 6 })}>진 행 현 황</td></tr>
           <tr style={{ height: 26 }}>{['작업 내용', '작업 일자', '작업 담당자', '비 고'].map(t => <td key={t} style={td({ fontSize: 14 })}>{t}</td>)}</tr>
           {rows.map(r => {
-            const note = r === '절단 레일 확인' ? notes.cut : r === '잔여 재고 입출' ? notes.stock : '';
+            const st = pg[r] || {};
+            const autoNote = r === '절단 레일 확인' ? notes.cut : r === '잔여 재고 입출' ? notes.stock : '';
+            const note = [st.skip ? '해당없음' : '', st.note || '', autoNote].filter(Boolean).join('\n');
             return (
               <tr key={r} style={{ height: 41 }}>
-                <td style={td({ fontSize: 14 })}>{r}</td><td style={td()} /><td style={td()} />
+                <td style={td({ fontSize: 14 })}>{r}</td><td style={td({ fontSize: 14 })}>{ymd(st.date)}</td><td style={td({ fontSize: 14 })}>{st.worker || ''}</td>
                 <td style={td({ fontSize: note.length > 60 ? 8.5 : 10, textAlign: 'left', lineHeight: 1.25, padding: '2px 5px', whiteSpace: 'pre-wrap', wordBreak: 'break-all' })}>{note}</td>
               </tr>
             );
@@ -703,6 +734,172 @@ async function ocrImage(file) {
   return { url, lines: best.lines, text: best.text || a1.text };
 }
 
+// ── 이력 화면 ──
+function HistView({ records, setRecords, onLoad, currentId, onDetachCurrent, flash }) {
+  const [q, setQ] = useState('');
+  const [flt, setFlt] = useState('open');
+  const [openId, setOpenId] = useState(null);
+  const [lastWorker, setLastWorker] = useState(() => { try { return localStorage.getItem('lmcut9_worker') || ''; } catch (e) { return ''; } });
+  const bkRef = useRef(null);
+
+  const qq = q.trim().toUpperCase();
+  const match = r => !qq || [r.no, r.info?.customer, r.info?.requester, r.orderText, r.sum].join(' ').toUpperCase().includes(qq);
+  const cnt = { all: 0, open: 0, late: 0, done: 0 };
+  records.forEach(r => { if (!match(r)) return; const s = recStatus(r); cnt.all++; if (s !== 'done') cnt.open++; if (s === 'late') cnt.late++; if (s === 'done') cnt.done++; });
+  const shown = records.filter(match).filter(r => { const s = recStatus(r); return flt === 'all' || (flt === 'open' && s !== 'done') || flt === s; });
+  if (flt === 'open') shown.sort((x, y) => (x.info?.dueDate || '9999').localeCompare(y.info?.dueDate || '9999'));
+
+  const setStep = (id, step, patch) => setRecords(prev => prev.map(r => r.id !== id ? r : {
+    ...r, progress: { ...(r.progress || {}), [step]: { ...((r.progress || {})[step] || {}), ...patch } },
+    updatedAt: new Date().toLocaleString('ko-KR', { hour12: false }) }));
+  const rememberWorker = w => { setLastWorker(w); try { localStorage.setItem('lmcut9_worker', w); } catch (e) {} };
+  const del = r => {
+    if (!window.confirm(`No. ${r.no} ${r.info?.customer || ''} 이력을 삭제할까요?`)) return;
+    setRecords(prev => prev.filter(x => x.id !== r.id));
+    if (r.id === currentId) onDetachCurrent();
+  };
+
+  const exportXlsx = async () => {
+    try { await loadXlsx(); } catch (e) { alert(e.message); return; }
+    const head = ['작업번호', '상태', '발주처', '작업 요청인', '발주 일자', '요청 납기', '형번', '길이(L)', '연결', '앞G', '뒤G', '수량', '원장·자투리 사용',
+      ...STEPS.flatMap(s => [s + ' 일자', s + ' 담당']), '잔여 재고(입고)', '비고(의뢰자)'];
+    const rows = [head];
+    shown.forEach(r => {
+      const pg = r.progress || {};
+      const stepCols = STEPS.flatMap(s => [pg[s]?.skip ? '해당없음' : ymd(pg[s]?.date), pg[s]?.worker || '']);
+      let lines = r.lines && r.lines.length ? r.lines : (r.orderText || '').split('\n').map(parseOrderLine).filter(x => x && x.kind === 'item').map(checkItem);
+      if (!lines.length) lines = [{ model: '', len: '', qty: '' }];
+      lines.forEach(l => rows.push([r.no, REC_ST[recStatus(r)][2], r.info?.customer || '', r.info?.requester || '', ymd(r.info?.orderDate), ymd(r.info?.dueDate),
+        l.model, l.len, l.T ? 'T' : '', l.fG ?? '', l.bG ?? '', l.qty, (r.notes?.cut || '').replace(/\n/g, ' / '),
+        ...stepCols, (r.remain || []).map(x => x.label + (x.bad ? '(악성)' : '')).join(', '), r.info?.clientNote || '']));
+    });
+    const st = [['작업번호', '발주처', '구분', '레일 표기', '길이(L)', '악성재고', '입출 일자']];
+    shown.forEach(r => {
+      const d = ymd(r.progress?.['잔여 재고 입출']?.date);
+      (r.remain || []).forEach(x => st.push([r.no, r.info?.customer || '', '입고', x.label, x.len, x.bad ? '악성' : '', d]));
+      (r.used || []).forEach(x => st.push([r.no, r.info?.customer || '', '출고(자투리 사용)', x, '', '', d]));
+    });
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    ws['!cols'] = head.map((h, i) => ({ wch: i === 6 ? 22 : i === 12 ? 30 : i === 2 ? 14 : h.length > 6 ? 12 : 9 }));
+    ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length - 1, c: head.length - 1 } }) };
+    ws['!freeze'] = { xSplit: 0, ySplit: 1 };
+    XLSX.utils.book_append_sheet(wb, ws, '작업이력');
+    const ws2 = XLSX.utils.aoa_to_sheet(st); ws2['!cols'] = [{ wch: 11 }, { wch: 14 }, { wch: 16 }, { wch: 24 }, { wch: 8 }, { wch: 8 }, { wch: 10 }];
+    XLSX.utils.book_append_sheet(wb, ws2, '잔여재고 입출');
+    XLSX.writeFile(wb, `작업이력_${todayISO().replace(/-/g, '').slice(2)}.xlsx`);
+  };
+  const backup = () => {
+    const blob = new Blob([JSON.stringify({ app: 'lm-cutting', ver: 1, savedAt: new Date().toISOString(), records }, null, 1)], { type: 'application/json' });
+    const u = URL.createObjectURL(blob), el = document.createElement('a');
+    el.href = u; el.download = `작업이력_백업_${todayISO().replace(/-/g, '').slice(2)}.json`; el.click(); setTimeout(() => URL.revokeObjectURL(u), 2000);
+  };
+  const restore = async f => {
+    if (!f) return;
+    try {
+      const d = JSON.parse(await f.text());
+      const inc = Array.isArray(d) ? d : d.records;
+      if (!Array.isArray(inc)) throw new Error('형식이 맞지 않습니다');
+      let added = 0, upd = 0;
+      setRecords(prev => {
+        const map = new Map(prev.map(r => [r.id, r]));
+        inc.forEach(r => { if (!r || !r.id) return; if (map.has(r.id)) upd++; else added++; map.set(r.id, { ...map.get(r.id), ...r }); });
+        return [...map.values()].sort((x, y) => (y.no || '').localeCompare(x.no || ''));
+      });
+      setTimeout(() => flash(`백업 불러옴: 새로 ${added}건, 갱신 ${upd}건`), 50);
+    } catch (e) { alert('백업 파일을 읽지 못했습니다: ' + e.message); }
+  };
+
+  const fchip = (k, t, n) => (
+    <button key={k} onClick={() => setFlt(k)} style={{ border: flt === k ? `2px solid ${C.sky}` : `1.5px solid ${C.line}`, background: flt === k ? C.skyL : 'white',
+      color: flt === k ? C.skyD : C.sub, borderRadius: 20, padding: '5px 11px', fontSize: 13, fontWeight: 700 }}>{t} {n}</button>
+  );
+  const smallBtn = { background: 'white', color: C.skyD, border: `1.5px solid ${C.line}`, borderRadius: 8, padding: '7px 10px', fontSize: 12.5, fontWeight: 700 };
+
+  return (
+    <div style={{ maxWidth: 760, margin: '0 auto', padding: 12 }}>
+      <div style={card}>
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="🔍 발주처 · 형번 · 작업번호 · 요청인 검색" style={inp} />
+        <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+          {fchip('open', '진행 중', cnt.open)}{fchip('late', '납기 지남', cnt.late)}{fchip('done', '완료', cnt.done)}{fchip('all', '전체', cnt.all)}
+        </div>
+        <div style={{ display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
+          <button onClick={exportXlsx} disabled={!shown.length} style={smallBtn}>📊 엑셀로 내보내기 ({shown.length}건)</button>
+          <button onClick={backup} disabled={!records.length} style={smallBtn}>💾 백업 저장</button>
+          <button onClick={() => bkRef.current?.click()} style={smallBtn}>📥 백업 불러오기</button>
+          <input ref={bkRef} type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={e => { restore(e.target.files[0]); e.target.value = ''; }} />
+        </div>
+        <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 6 }}>이력은 이 기기(브라우저)에 저장됩니다. 기기를 바꾸거나 정리하기 전엔 백업 저장을 해 두세요.</div>
+      </div>
+
+      {!shown.length && <div style={{ textAlign: 'center', color: '#94a3b8', fontSize: 13, padding: 30 }}>
+        {records.length ? '조건에 맞는 이력이 없습니다' : '아직 이력이 없습니다 — 작업 요청서에서 💾 저장 또는 PDF 저장/인쇄하면 쌓입니다'}
+      </div>}
+
+      {shown.map(r => {
+        const s = recStatus(r), [bg, fg, label] = REC_ST[s], pg = r.progress || {};
+        const open = openId === r.id;
+        const doneN = STEPS.filter(x => stepDone(pg[x]) || pg[x]?.skip).length;
+        return (
+          <div key={r.id} style={{ ...card, padding: 0, overflow: 'hidden', border: r.id === currentId ? `2px solid ${C.sky}` : card.border }}>
+            <button onClick={() => setOpenId(open ? null : r.id)} style={{ width: '100%', background: 'none', border: 'none', textAlign: 'left', padding: '11px 14px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span style={chip(bg, fg)}>{label}</span>
+                <span style={{ fontSize: 15, fontWeight: 900, color: C.ink }}>{r.info?.customer || '(발주처 없음)'}</span>
+                <span style={{ fontSize: 12, color: '#94a3b8' }}>No. {r.no}</span>
+                {r.info?.dueDate && <span style={{ marginLeft: 'auto', fontSize: 12, fontWeight: 800, color: s === 'late' ? '#dc2626' : s === 'done' ? '#94a3b8' : C.skyD }}>
+                  납기 {ymd(r.info.dueDate)} {s !== 'done' ? dday(r.info.dueDate) : ''}</span>}
+              </div>
+              <div style={{ fontSize: 12.5, color: C.sub, marginTop: 4, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {r.sum} · {(r.lines || []).map(l => `${l.model} ${fmt(l.len)}L`).join(', ')}
+              </div>
+              <div style={{ display: 'flex', gap: 3, marginTop: 7, alignItems: 'center' }}>
+                {STEPS.map(x => <div key={x} title={x} style={{ flex: 1, height: 6, borderRadius: 3, background: pg[x]?.skip ? '#e2e8f0' : stepDone(pg[x]) ? C.sky : '#f1f5f9', border: `1px solid ${C.line}` }} />)}
+                <span style={{ fontSize: 11, color: C.sub, marginLeft: 4, whiteSpace: 'nowrap' }}>{doneN}/{STEPS.length}</span>
+              </div>
+            </button>
+            {open && (
+              <div style={{ borderTop: `1px solid ${C.skyL}`, padding: '10px 14px' }}>
+                <div style={{ fontSize: 12.5, lineHeight: 1.6, marginBottom: 8 }}>
+                  {(r.lines || []).map((l, i) => <div key={i} style={{ fontFamily: 'ui-monospace,Menlo,monospace' }}>{l.model}+{fmt(l.len)}L{l.T ? 'T' : ''}({l.fG != null ? fmt(l.fG) : '?'}/{l.bG != null ? fmt(l.bG) : '?'}) × {l.qty}EA</div>)}
+                  <div style={{ color: C.sub, marginTop: 4 }}>요청인 {r.info?.requester || '-'} · 발주 {ymd(r.info?.orderDate) || '-'} · 작성 {r.createdAt}</div>
+                  {r.notes?.cut && <div style={{ color: C.sub }}>사용: {r.notes.cut.replace(/\n/g, ' / ')}</div>}
+                  {r.remain?.length > 0 && <div style={{ color: C.skyD }}>잔여: {r.remain.map(x => x.label + (x.bad ? '(악성)' : '')).join(', ')}</div>}
+                </div>
+                <div style={{ fontSize: 13, fontWeight: 800, color: C.skyD, margin: '4px 0 6px' }}>진행현황</div>
+                {STEPS.map(x => {
+                  const st = pg[x] || {};
+                  return (
+                    <div key={x} style={{ display: 'grid', gridTemplateColumns: '92px 1fr', gap: 6, alignItems: 'center', padding: '5px 0', borderTop: `1px dashed ${C.skyL}`, opacity: st.skip ? .55 : 1 }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: stepDone(st) ? C.skyD : C.ink }}>{stepDone(st) ? '✔ ' : ''}{x}</div>
+                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <input type="date" value={st.date || ''} onChange={e => setStep(r.id, x, { date: e.target.value, skip: false })}
+                          style={{ ...inp, width: 138, padding: '5px 6px', fontSize: 13 }} />
+                        <button onClick={() => setStep(r.id, x, { date: todayISO(), skip: false, worker: st.worker || lastWorker })}
+                          style={{ ...smallBtn, padding: '5px 8px' }}>오늘</button>
+                        <input value={st.worker || ''} placeholder="담당" onChange={e => { setStep(r.id, x, { worker: e.target.value }); rememberWorker(e.target.value); }}
+                          style={{ ...inp, width: 64, padding: '5px 6px', fontSize: 13 }} />
+                        <input value={st.note || ''} placeholder="비고" onChange={e => setStep(r.id, x, { note: e.target.value })}
+                          style={{ ...inp, flex: 1, minWidth: 80, padding: '5px 6px', fontSize: 13 }} />
+                        <button onClick={() => setStep(r.id, x, st.skip ? { skip: false } : { skip: true, date: '' })}
+                          style={{ ...smallBtn, padding: '5px 7px', color: st.skip ? '#b45309' : '#94a3b8' }}>{st.skip ? '해당없음 ✓' : '해당없음'}</button>
+                      </div>
+                    </div>
+                  );
+                })}
+                <div style={{ display: 'flex', gap: 6, marginTop: 10 }}>
+                  <button onClick={() => onLoad(r)} style={{ flex: 1, background: C.sky, color: 'white', border: 'none', borderRadius: 8, padding: '10px', fontSize: 14, fontWeight: 800 }}>불러오기 (수정 · PDF 다시)</button>
+                  <button onClick={() => del(r)} style={{ background: 'white', color: '#ef4444', border: '1px solid #fecaca', borderRadius: 8, padding: '10px 12px', fontSize: 13 }}>삭제</button>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 // ════ 메인 ════
 function App() {
   const [info, setInfo] = useState(EMPTY_INFO);
@@ -711,8 +908,10 @@ function App() {
   const [rawCfg, setRawCfg] = useState({});
   const [minTrim, setMinTrim] = useState(5);
   const [attachPlan, setAttachPlan] = useState(true);
-  const [history, setHistory] = useState([]);
-  const [showHist, setShowHist] = useState(false);
+  const [records, setRecordsRaw] = useState([]);
+  const [currentId, setCurrentId] = useState(null);
+  const [view, setView] = useState('form');
+  const [toast, setToast] = useState('');
   const [showPreview, setShowPreview] = useState(true);
   const [busy, setBusy] = useState(false);
   const [ocr, setOcr] = useState(null); // {busy, pct, msg, thumbs:[], text, empty, raw}
@@ -731,15 +930,23 @@ function App() {
         if (d.minTrim != null) setMinTrim(d.minTrim);
         if (d.attachPlan != null) setAttachPlan(d.attachPlan);
       }
-      const h = JSON.parse(localStorage.getItem('lmcut9_history') || '[]');
-      if (Array.isArray(h)) setHistory(h);
+      if (d && d.currentId) setCurrentId(d.currentId);
+      let recs = loadRecords();
+      // 예전 '지난 요청서'(최근 20건) → 이력으로 옮김
+      const old = JSON.parse(localStorage.getItem('lmcut9_history') || '[]');
+      if (Array.isArray(old) && old.length) {
+        [...old].reverse().forEach(en => { recs = [{ id: en.id || uid(), no: nextNo(recs, en.info?.orderDate), createdAt: en.savedAt, updatedAt: en.savedAt,
+          info: en.info, orderText: en.orderText, stockText: en.stockText || '', rawCfg: en.rawCfg || {}, progress: {}, sum: en.sum || '' }, ...recs]; });
+        storeRecords(recs); localStorage.removeItem('lmcut9_history');
+      }
+      setRecordsRaw(recs);
     } catch (e) {}
     loaded.current = true;
   }, []);
   useEffect(() => {
     if (!loaded.current) return;
-    try { localStorage.setItem('lmcut9_draft', JSON.stringify({ info, orderText, stockText, rawCfg, minTrim, attachPlan })); } catch (e) {}
-  }, [info, orderText, stockText, rawCfg, minTrim, attachPlan]);
+    try { localStorage.setItem('lmcut9_draft', JSON.stringify({ info, orderText, stockText, rawCfg, minTrim, attachPlan, currentId })); } catch (e) {}
+  }, [info, orderText, stockText, rawCfg, minTrim, attachPlan, currentId]);
 
   const items = useMemo(() => orderText.split('\n').map(parseOrderLine).filter(Boolean)
     .map((x, i) => x.kind === 'item' ? { ...checkItem(x), line: i } : x), [orderText]);
@@ -765,19 +972,39 @@ function App() {
   const setMode = (key, mode) => setRawCfg(c => ({ ...c, [key]: { ...(c[key] || {}), mode } }));
   const setRawG = (key, g) => setRawCfg(c => ({ ...c, [key]: { ...(c[key] || {}), g } }));
 
-  const pushHistory = () => {
-    const en = { id: uid(), savedAt: new Date().toLocaleString('ko-KR', { hour12: false }), info, orderText, stockText, rawCfg,
-      sum: `${realItems.length}종 ${realItems.reduce((s, i) => s + i.qty, 0)}EA` };
-    const h = [en, ...history.filter(x => !(x.info.customer === info.customer && x.orderText === orderText))].slice(0, 20);
-    setHistory(h);
-    try { localStorage.setItem('lmcut9_history', JSON.stringify(h)); } catch (e) {}
+  const setRecords = fn => setRecordsRaw(prev => { const nx = typeof fn === 'function' ? fn(prev) : fn; storeRecords(nx); return nx; });
+  const curRec = records.find(r => r.id === currentId) || null;
+  const docNo = curRec ? curRec.no : nextNo(records);
+  const flash = m => { setToast(m); setTimeout(() => setToast(''), 2200); };
+
+  // 이력에 저장 (같은 작업이면 덮어쓰기)
+  const saveRecord = (silent) => {
+    if (!realItems.length) { if (!silent) alert('주문 내용이 없습니다.'); return null; }
+    const now = new Date().toLocaleString('ko-KR', { hour12: false });
+    const lines = realItems.map(it => ({ model: it.model, len: it.len, T: it.T, fG: it.fG, bG: it.bG, qty: it.qty, spec: it.spec.key, status: it.status }));
+    const sum = `${realItems.length}종 ${realItems.reduce((s, i) => s + i.qty, 0)}EA`;
+    const remain = plans.flatMap(p => p.remainders.map(r => ({ label: r.label, len: r.len, bad: r.bad })));
+    const used = plans.flatMap(p => p.stockUsed);
+    const raw = plans.map(p => ({ spec: p.spec.key, rawCount: p.rawCount }));
+    const base = { info, orderText, stockText, rawCfg, lines, sum, notes, remain, used, raw, updatedAt: now };
+    let id = curRec ? curRec.id : uid();
+    setRecords(prev => {
+      const ex = prev.find(r => r.id === id);
+      if (ex) return prev.map(r => r.id === id ? { ...r, ...base } : r);
+      return [{ id, no: docNo, createdAt: now, progress: {}, ...base }, ...prev];
+    });
+    setCurrentId(id);
+    if (!silent) flash(`이력에 저장했습니다 (No. ${docNo})`);
+    return id;
   };
-  const loadHist = en => { setInfo({ ...EMPTY_INFO, ...en.info }); setOrderText(en.orderText); setStockText(en.stockText || ''); setRawCfg(en.rawCfg || {}); setShowHist(false); window.scrollTo(0, 0); };
-  const delHist = id => { const h = history.filter(x => x.id !== id); setHistory(h); try { localStorage.setItem('lmcut9_history', JSON.stringify(h)); } catch (e) {} };
+  const loadRecord = r => {
+    setInfo({ ...EMPTY_INFO, ...r.info }); setOrderText(r.orderText || ''); setStockText(r.stockText || ''); setRawCfg(r.rawCfg || {});
+    setCurrentId(r.id); setView('form'); window.scrollTo(0, 0);
+  };
 
   const resetAll = () => {
-    if (!window.confirm('새 작업을 시작할까요? 입력 내용이 지워집니다. (이력·요청인 이름은 유지)')) return;
-    setInfo({ ...EMPTY_INFO, requester: info.requester }); setOrderText(''); setStockText(''); setRawCfg({});
+    if (view === 'form' && orderText.trim() && !window.confirm('새 작업을 시작할까요? 지금 화면은 비워집니다. (저장한 이력·요청인 이름은 유지)')) return;
+    setInfo({ ...EMPTY_INFO, requester: info.requester }); setOrderText(''); setStockText(''); setRawCfg({}); setCurrentId(null); setView('form');
     window.scrollTo(0, 0);
   };
 
@@ -807,11 +1034,11 @@ function App() {
         }
       }
       doc.save(fileBase + '.pdf');
-      pushHistory();
+      saveRecord(true);
     } catch (e) { alert('PDF 저장 중 오류: ' + e.message); }
     setBusy(false);
   };
-  const doPrint = () => { pushHistory(); setTimeout(() => window.print(), 50); };
+  const doPrint = () => { saveRecord(true); setTimeout(() => window.print(), 50); };
 
   const runOcr = async files => {
     const imgs = Array.from(files || []).filter(f => f && f.type && f.type.startsWith('image/'));
@@ -845,29 +1072,28 @@ function App() {
       <div className="app" style={{ background: C.bg, minHeight: '100vh', paddingBottom: 90, fontFamily: '"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif', color: C.ink }}>
         <div style={{ background: 'linear-gradient(135deg,#0ea5e9,#38bdf8)', color: 'white', padding: '14px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div>
-            <div style={{ fontSize: 17, fontWeight: 900, letterSpacing: '-0.5px' }}>레일 절단 · 작업 요청서 <span style={{ fontSize: 11, opacity: .85 }}>v9.4</span></div>
+            <div style={{ fontSize: 17, fontWeight: 900, letterSpacing: '-0.5px' }}>레일 절단 · 작업 요청서 <span style={{ fontSize: 11, opacity: .85 }}>v9.5</span></div>
             <div style={{ fontSize: 11, opacity: .9, marginTop: 2 }}>주문 붙여넣기 → 절단 계획 → PDF | 태광베어링</div>
           </div>
           <button onClick={resetAll} style={{ background: 'rgba(255,255,255,.2)', color: 'white', border: '1px solid rgba(255,255,255,.5)', borderRadius: 8, padding: '7px 12px', fontSize: 13, fontWeight: 700 }}>새 작업</button>
         </div>
+        <div style={{ display: 'flex', background: 'white', borderBottom: `1px solid ${C.line}`, position: 'sticky', top: 0, zIndex: 5 }}>
+          {[['form', '📝 작업 요청서' + (curRec ? ` · ${curRec.no}` : '')], ['hist', `📂 이력 ${records.length}건`]].map(([k, t]) => (
+            <button key={k} onClick={() => setView(k)} style={{ flex: 1, padding: '11px 6px', border: 'none', background: 'none', fontSize: 14, fontWeight: 800,
+              color: view === k ? C.skyD : '#94a3b8', borderBottom: view === k ? `3px solid ${C.sky}` : '3px solid transparent' }}>{t}</button>
+          ))}
+        </div>
+        {toast && <div style={{ position: 'fixed', top: 70, left: '50%', transform: 'translateX(-50%)', background: '#0f172a', color: 'white', padding: '9px 16px', borderRadius: 20, fontSize: 13, fontWeight: 700, zIndex: 50 }}>{toast}</div>}
+        {view === 'hist' && <HistView records={records} setRecords={setRecords} onLoad={loadRecord} currentId={currentId} onDetachCurrent={() => setCurrentId(null)} flash={flash} />}
 
-        <div style={{ maxWidth: 760, margin: '0 auto', padding: 12 }}>
+        {view === 'form' && <div style={{ maxWidth: 760, margin: '0 auto', padding: 12 }}>
 
-          {history.length > 0 && (
-            <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
-              <button onClick={() => setShowHist(v => !v)} style={{ width: '100%', background: 'none', border: 'none', padding: '11px 14px', display: 'flex', fontSize: 13, fontWeight: 700, color: C.sub }}>
-                📂 지난 요청서 {history.length}건 <span style={{ marginLeft: 'auto' }}>{showHist ? '접기 ▲' : '펼치기 ▼'}</span>
-              </button>
-              {showHist && history.map(en => (
-                <div key={en.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 14px', borderTop: `1px solid ${C.skyL}`, fontSize: 13 }}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 800 }}>{en.info.customer || '(발주처 없음)'} <span style={{ fontWeight: 500, color: C.sub }}>{en.sum}</span></div>
-                    <div style={{ fontSize: 11, color: '#94a3b8' }}>{en.savedAt}</div>
-                  </div>
-                  <button onClick={() => loadHist(en)} style={{ background: C.sky, color: 'white', border: 'none', borderRadius: 6, padding: '6px 10px', fontSize: 12, fontWeight: 700 }}>불러오기</button>
-                  <button onClick={() => delHist(en.id)} style={{ background: 'none', border: '1px solid #fecaca', color: '#ef4444', borderRadius: 6, padding: '6px 8px', fontSize: 12 }}>삭제</button>
-                </div>
-              ))}
+          {curRec && (
+            <div style={{ ...card, padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', background: '#f8fdff' }}>
+              <span style={chip(...REC_ST[recStatus(curRec)].slice(0, 2))}>{REC_ST[recStatus(curRec)][2]}</span>
+              <span style={{ fontSize: 13, fontWeight: 800 }}>No. {curRec.no}</span>
+              <span style={{ fontSize: 12, color: C.sub }}>이력에서 불러온 작업 — 저장하면 덮어씁니다</span>
+              <button onClick={() => setCurrentId(null)} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: C.skyD, fontSize: 12, textDecoration: 'underline' }}>새 번호로 복사</button>
             </div>
           )}
 
@@ -1049,26 +1275,27 @@ function App() {
               </div>
               <button onClick={() => setShowPreview(v => !v)} style={{ background: 'none', border: 'none', color: C.skyD, fontSize: 12, marginBottom: 6 }}>{showPreview ? '미리보기 접기 ▲' : '미리보기 펼치기 ▼'}</button>
               {showPreview && <>
-                <Scaled><FormPage info={info} items={items} notes={notes} /></Scaled>
+                <Scaled><FormPage info={info} items={items} notes={notes} docNo={docNo} progress={curRec?.progress} /></Scaled>
                 {attachPlan && plans.length > 0 && <Scaled h={1123}><PlanPage info={info} plans={plans} colorOf={colorOf} outItems={outItems} /></Scaled>}
               </>}
             </div>
           )}
-        </div>
+        </div>}
 
-        {canOut && (
+        {view === 'form' && canOut && (
           <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, background: 'white', borderTop: `1px solid ${C.line}`, padding: '10px 12px', display: 'flex', gap: 8, justifyContent: 'center', boxShadow: '0 -2px 10px rgba(14,165,233,.12)' }}>
             <button onClick={savePdf} disabled={busy} style={{ flex: 1, maxWidth: 360, background: C.sky, color: 'white', border: 'none', borderRadius: 10, padding: '13px', fontSize: 16, fontWeight: 900 }}>
               {busy ? '만드는 중…' : '📄 PDF 저장'}
             </button>
-            <button onClick={doPrint} style={{ flex: '0 0 96px', background: 'white', color: C.skyD, border: `2px solid ${C.sky}`, borderRadius: 10, fontSize: 15, fontWeight: 800 }}>🖨 인쇄</button>
+            <button onClick={() => saveRecord(false)} style={{ flex: '0 0 84px', background: 'white', color: C.skyD, border: `2px solid ${C.sky}`, borderRadius: 10, fontSize: 15, fontWeight: 800 }}>💾 저장</button>
+            <button onClick={doPrint} style={{ flex: '0 0 84px', background: 'white', color: C.skyD, border: `2px solid ${C.sky}`, borderRadius: 10, fontSize: 15, fontWeight: 800 }}>🖨 인쇄</button>
           </div>
         )}
       </div>
 
       {/* 인쇄·PDF용 원본 페이지 (화면 밖) */}
       <div id="pages" ref={pagesRef}>
-        {canOut && <FormPage info={info} items={items} notes={notes} />}
+        {canOut && <FormPage info={info} items={items} notes={notes} docNo={docNo} progress={curRec?.progress} />}
         {canOut && attachPlan && plans.length > 0 && <PlanPage info={info} plans={plans} colorOf={colorOf} outItems={outItems} />}
       </div>
     </>
@@ -1078,8 +1305,9 @@ function App() {
 ReactDOM.createRoot(document.getElementById('root')).render(<App />);
 
   </script>
-  <!-- v9.4 (2026-12-15): 좌우 G가 다르면 확인필요 표시 -->
-  <!-- v9.3 (2026-12-15): 이미지 글자 인식, G 하나 표기 지원 -->
+  <!-- v9.5 (2026-12-15): 이력 관리 — 작업번호, 진행현황 9단계, 검색·필터, 엑셀 내보내기, 백업 -->
+  <!-- v9.4 (2026-12-15): 좌우 G 다르면 확인필요 -->
+  <!-- v9.3 (2026-12-15): 이미지 글자 인식 -->
   <!-- v9 (2026-12-13): 주문 붙여넣기 → 피치 기준 절단 계획 → 사내 양식 작업 요청서 PDF -->
 </body>
 </html>
