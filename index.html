@@ -115,15 +115,19 @@ function symG(len, p, floor) {
 }
 const rawG = (L, p) => symG(L, p, 10);
 
-// G 미기재 시 추천 G: 앞 = 카탈로그 표준 G, 뒤 = 나머지. 뒤가 5 미만이면 대칭, 그래도 안 되면 뒤 + 피치
+// G 미기재 시 추천 G: 양쪽 동일(실무 90% 이상). 가능한 대칭 G 중 카탈로그 표준 G에 가장 가까운 값 (같으면 큰 쪽)
 function recG(len, spec) {
-  const p = spec.pitch, G = spec.stdG || symG(len, p, 0);
-  if (len < 2 * MIN_END_G) return [G, G];
-  const r = r1(((len - G) % p + p) % p);
-  if (r >= MIN_END_G - 0.01) return [G, r];
-  const s = r1((((len % p) + p) % p) / 2);
-  if (s >= MIN_END_G - 0.01) return [s, s];
-  return [G, r1(r + p)];
+  const p = spec.pitch, G = spec.stdG || p / 3;
+  const r = ((len % p) + p) % p;
+  let best = null;
+  for (let k = 0; k <= 3; k++) {
+    const g = r1((r + k * p) / 2);
+    if (g < MIN_END_G - 0.01 || 2 * g > len) continue;
+    if (best === null || Math.abs(g - G) < Math.abs(best - G) - 0.01 ||
+        (Math.abs(Math.abs(g - G) - Math.abs(best - G)) <= 0.01 && g > best)) best = g;
+  }
+  if (best === null) best = r1(r / 2);
+  return [best, best];
 }
 
 function norm(s) {
@@ -195,7 +199,7 @@ function checkItem(it) {
     return { ...o, status: 'err', msg: `G값이 피치(${p})와 안 맞음 — 추천 G ${fmt(a)}/${fmt(b)}` };
   }
   o.holes = nh;
-  if (o.gAssumed) return { ...o, status: 'rec', msg: `G 미기재 → 추천 G ${fmt(o.fG)}/${fmt(o.bG)} 적용 (표준 G${fmt(sp.stdG || o.fG)} 기준)` };
+  if (o.gAssumed) return { ...o, status: 'rec', msg: `G 미기재 → 추천 G ${fmt(o.fG)}/${fmt(o.bG)} 적용 (양쪽 동일 · 표준 G${fmt(sp.stdG || o.fG)} 기준)` };
   return { ...o, status: 'ok', msg: '' };
 }
 
@@ -882,7 +886,7 @@ function App() {
 ReactDOM.createRoot(document.getElementById('root')).render(<App />);
 
   </script>
-  <!-- v9.1 (2026-12-15): G 미기재 시 THK 카탈로그 표준 G 기준 추천 G 적용 -->
+  <!-- v9.2 (2026-12-15): 추천 G 양쪽 동일(표준 G에 가장 가까운 대칭값) -->
   <!-- v9 (2026-12-13): 주문 붙여넣기 → 피치 기준 절단 계획 → 사내 양식 작업 요청서 PDF -->
 </body>
 </html>
