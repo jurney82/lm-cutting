@@ -4,7 +4,7 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <meta name="theme-color" content="#0ea5e9"/>
-  <title>레일 절단 · 작업 요청서 v9</title>
+  <title>레일 절단 · 작업 요청서 v9.3</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
@@ -136,6 +136,18 @@ function norm(s) {
     .replace(/／/g, '/').replace(/[×＊]/g, 'X').replace(/\t/g, ' ');
 }
 
+// 이미지 인식 결과 보정: 표 테두리 문자 제거, 흔한 오인식(5↔S, O↔0, I↔1) 수정
+function ocrFix(line) {
+  let t = norm(line).replace(/[|\[\]{}_~`'"‘’“”]/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  t = t.replace(/\b[5S]H[5S](?=\s?[0-9OI])/g, 'SHS').replace(/\bH[5S]R(?=\s?[0-9OI])/g, 'HSR')
+       .replace(/\b[5S]R[5S](?=\s?[0-9OI])/g, 'SRS').replace(/\b[5S][5S]R(?=\s?[0-9OI])/g, 'SSR');
+  t = t.replace(/(HSR|SSR|SHS|SRS|SR)(\s?)([0-9OI]{1,2})(?=[A-Z+\s])/g, (m, a, b, c) => a + b + c.replace(/O/g, '0').replace(/I/g, '1'));
+  return t;
+}
+function ocrModelLines(text) {
+  return text.split('\n').map(ocrFix).filter(l => MODEL_RE.test(l));
+}
+
 const MODEL_RE = /(HSR|SSR|SHS|SRS|SR)\s?(\d{1,2})([A-Z][A-Z0-9]*)?/;
 
 // 주문 1줄 인식
@@ -162,19 +174,24 @@ function parseOrderLine(raw) {
 
   // G: 앞/뒤 (슬래시)
   const gm = rest2.match(/G?\s*[:=]?\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/);
-  let fG = null, bG = null, rest3 = rest2;
+  let fG = null, bG = null, rest3 = rest2, gSingle = false;
   if (gm) {
     fG = Number(gm[1]); bG = Number(gm[2]);
     rest3 = rest2.slice(rest2.indexOf(gm[0]) + gm[0].length);
+  } else {
+    // G 하나만: (G20), G:20, G=20 — 길이 바로 뒤에서만 (이미지 인식 시 G→6 오인 허용)
+    const gs = rest2.match(/^\s*(?:\(\s*[G6]|G)\s*[:=]?\s*(\d{1,3}(?:\.\d+)?)\s*\)?/);
+    if (gs) { fG = bG = Number(gs[1]); gSingle = true; rest3 = rest2.slice(gs[0].length); }
   }
   // 수량
   let qty = 1;
   const qm = rest3.match(/(\d+)\s*(EA|개|PCS|본|EA\.)/) ||
-             rest3.match(/[X\*\-]\s*(\d+)/) ||
+             rest3.match(/(?:EA|PCS|개|본)\s+(\d+)\s*$/) ||
+             rest3.match(/(?:^|\s)[X\*\-]\s*(\d+)/) ||
              rest3.match(/(\d+)\s*$/);
   if (qm) qty = Math.max(1, Number(qm[1]));
 
-  return { raw: raw.trim(), kind: 'item', model, spec, len, T, fG, bG, gGiven: gm != null, qty };
+  return { raw: raw.trim(), kind: 'item', model, spec, len, T, fG, bG, gGiven: fG != null, gSingle, qty };
 }
 
 // 주문 항목 검증 → status: ok | warn | out(계획 제외) | err
@@ -194,6 +211,14 @@ function checkItem(it) {
   const p = sp.pitch;
   const net = o.len - o.fG - o.bG;
   const nh = Math.round(net / p) + 1;
+  if ((net < 0 || Math.abs(net - (nh - 1) * p) > 0.5) && o.gSingle) {
+    // G 하나만 적었는데 양쪽 동일로는 피치가 안 맞음 → 적힌 G는 한쪽, 나머지는 반대쪽
+    const g = o.fG;
+    let r = r1(((o.len - g) % p + p) % p);
+    if (r < MIN_END_G - 0.01) r = r1(r + p);
+    const n2 = Math.round((o.len - g - r) / p) + 1;
+    return { ...o, bG: r, holes: n2, status: 'rec', msg: `G${fmt(g)} 하나만 표기 — 양쪽 ${fmt(g)}는 피치(${p})와 안 맞아 ${fmt(g)}/${fmt(r)} 적용` };
+  }
   if (net < 0 || Math.abs(net - (nh - 1) * p) > 0.5) {
     const [a, b] = recG(o.len, sp);
     return { ...o, status: 'err', msg: `G값이 피치(${p})와 안 맞음 — 추천 G ${fmt(a)}/${fmt(b)}` };
@@ -364,7 +389,7 @@ function rawCountText(rc) {
   return Object.entries(rc).map(([L, c]) => `원장 ${L}L×${c}`).join(', ');
 }
 
-if (typeof module !== 'undefined') module.exports = { recG, parseOrderLine, checkItem, parseStockLine, buildPlan, planSpec, specInfo, symG, rawG, fmt, badLimit };
+if (typeof module !== 'undefined') module.exports = { ocrFix, ocrModelLines, recG, parseOrderLine, checkItem, parseStockLine, buildPlan, planSpec, specInfo, symG, rawG, fmt, badLimit };
 
   </script>
   <script type="text/babel" data-presets="react">
@@ -578,6 +603,104 @@ function Scaled({ children, h = 1123 }) {
   );
 }
 
+// ── 이미지 글자 인식 (Tesseract, 브라우저 안에서 처리) ──
+const TESS_VER = '5.1.1';
+let tessLoading = null, tessWorker = null;
+function loadTess() {
+  if (window.Tesseract) return Promise.resolve();
+  if (!tessLoading) tessLoading = new Promise((res, rej) => {
+    const sc = document.createElement('script');
+    sc.src = `https://cdn.jsdelivr.net/npm/tesseract.js@${TESS_VER}/dist/tesseract.min.js`;
+    sc.onload = res; sc.onerror = () => { tessLoading = null; rej(new Error('인식 엔진을 불러오지 못했습니다 (인터넷 연결 확인)')); };
+    document.head.appendChild(sc);
+  });
+  return tessLoading;
+}
+let ocrProgress = () => {};
+async function getWorker() {
+  await loadTess();
+  if (!tessWorker) tessWorker = await Tesseract.createWorker('eng', 1, {
+    workerPath: `https://cdn.jsdelivr.net/npm/tesseract.js@${TESS_VER}/dist/worker.min.js`,
+    corePath: `https://cdn.jsdelivr.net/npm/tesseract.js-core@${TESS_VER}`,
+    langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int',
+    logger: m => ocrProgress(m),
+  });
+  return tessWorker;
+}
+function fileToImg(file) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file);
+    const im = new Image();
+    im.onload = () => res({ im, url });
+    im.onerror = () => rej(new Error('이미지를 열 수 없습니다'));
+    im.src = url;
+  });
+}
+// 표 테두리 제거: 가로로 폭 20% 이상, 세로로 높이 12%(최소 60px) 이상 이어진 검은 선을 지움
+function removeLines(px, W, H) {
+  const blk = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) blk[i] = px[i * 4] < 128 ? 1 : 0;
+  const clear = i => { px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = 255; };
+  const hmin = Math.floor(W * 0.2), vmin = Math.max(60, Math.floor(H * 0.12));
+  for (let y = 0; y < H; y++) {
+    let x = 0;
+    while (x < W) {
+      if (blk[y * W + x]) { const s = x; while (x < W && blk[y * W + x]) x++; if (x - s >= hmin) for (let k = s; k < x; k++) clear(y * W + k); }
+      else x++;
+    }
+  }
+  for (let x = 0; x < W; x++) {
+    let y = 0;
+    while (y < H) {
+      if (blk[y * W + x]) { const s = y; while (y < H && blk[y * W + x]) y++; if (y - s >= vmin) for (let k = s; k < y; k++) clear(k * W + x); }
+      else y++;
+    }
+  }
+}
+// 확대 + 흑백 (+ Otsu 이진화 + 표 테두리 제거)
+function prepCanvas(im, binarize) {
+  const w = im.naturalWidth, h = im.naturalHeight;
+  let s = Math.min(3, Math.max(1, 2200 / w));
+  if (w * s > 3500) s = 3500 / w;
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(w * s); cv.height = Math.round(h * s);
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(im, 0, 0, cv.width, cv.height);
+  const d = ctx.getImageData(0, 0, cv.width, cv.height), px = d.data;
+  const hist = new Array(256).fill(0);
+  for (let i = 0; i < px.length; i += 4) { const g = (px[i] * 299 + px[i + 1] * 587 + px[i + 2] * 114) / 1000 | 0; px[i] = px[i + 1] = px[i + 2] = g; hist[g]++; }
+  if (binarize) {
+    const total = px.length / 4; let sum = 0; for (let i = 0; i < 256; i++) sum += i * hist[i];
+    let sB = 0, wB = 0, best = 0, th = 160;
+    for (let t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; const wF = total - wB; if (!wF) break; sB += t * hist[t];
+      const mB = sB / wB, mF = (sum - sB) / wF, v = wB * wF * (mB - mF) * (mB - mF); if (v > best) { best = v; th = t; } }
+    for (let i = 0; i < px.length; i += 4) { const v = px[i] > th ? 255 : 0; px[i] = px[i + 1] = px[i + 2] = v; }
+    removeLines(px, cv.width, cv.height);
+  }
+  ctx.putImageData(d, 0, 0);
+  return cv;
+}
+async function ocrImage(file) {
+  const { im, url } = await fileToImg(file);
+  const w = await getWorker();
+  const run = async (cv, psm) => {
+    await w.setParameters({ tessedit_pageseg_mode: psm, preserve_interword_spaces: '1' });
+    const { data } = await w.recognize(cv);
+    return { text: data.text, lines: ocrModelLines(data.text) };
+  };
+  const clean = prepCanvas(im, true);
+  // 1차: 정리된 이미지로 두 방식 → 더 많이 읽은 쪽
+  const a1 = await run(clean, '3');
+  const a2 = await run(clean, '6');
+  let best = a2.lines.length > a1.lines.length ? a2 : a1;
+  // 못 찾으면: 흑백만 / 흩어진 글자 모드
+  if (!best.lines.length) { const b = await run(prepCanvas(im, false), '3'); if (b.lines.length) best = b; }
+  if (!best.lines.length) { const c = await run(clean, '11'); if (c.lines.length) best = c; }
+  return { url, lines: best.lines, text: best.text || a1.text };
+}
+
 // ════ 메인 ════
 function App() {
   const [info, setInfo] = useState(EMPTY_INFO);
@@ -590,6 +713,8 @@ function App() {
   const [showHist, setShowHist] = useState(false);
   const [showPreview, setShowPreview] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [ocr, setOcr] = useState(null); // {busy, pct, msg, thumbs:[], text, empty, raw}
+  const fileRef = useRef(null);
   const loaded = useRef(false);
   const pagesRef = useRef(null);
 
@@ -686,6 +811,31 @@ function App() {
   };
   const doPrint = () => { pushHistory(); setTimeout(() => window.print(), 50); };
 
+  const runOcr = async files => {
+    const imgs = Array.from(files || []).filter(f => f && f.type && f.type.startsWith('image/'));
+    if (!imgs.length) return;
+    setOcr({ busy: true, pct: 0, msg: '인식 엔진 준비 중… (처음 한 번만 몇 초 걸림)', thumbs: [], text: '' });
+    ocrProgress = m => { if (m.status === 'recognizing text') setOcr(o => o && { ...o, pct: Math.round(m.progress * 100), msg: '글자 읽는 중…' }); };
+    try {
+      const thumbs = [], all = [], raws = [];
+      for (const f of imgs) { const r = await ocrImage(f); thumbs.push(r.url); all.push(...r.lines); raws.push(r.text); }
+      setOcr({ busy: false, thumbs, text: all.join('\n'), empty: all.length === 0, raw: raws.join('\n---\n') });
+    } catch (e) { setOcr({ busy: false, thumbs: [], text: '', error: e.message }); }
+  };
+  const addOcr = () => {
+    const t = (ocr?.text || '').trim();
+    if (t) setOrderText(s => (s.trim() ? s.replace(/\s*$/, '') + '\n' : '') + t);
+    setOcr(null);
+  };
+  useEffect(() => {
+    const onPaste = e => {
+      const files = Array.from(e.clipboardData?.items || []).filter(i => i.kind === 'file' && i.type.startsWith('image/')).map(i => i.getAsFile());
+      if (files.length) { e.preventDefault(); runOcr(files); }
+    };
+    document.addEventListener('paste', onPaste);
+    return () => document.removeEventListener('paste', onPaste);
+  }, []);
+
   const canOut = realItems.length > 0;
 
   return (
@@ -693,7 +843,7 @@ function App() {
       <div className="app" style={{ background: C.bg, minHeight: '100vh', paddingBottom: 90, fontFamily: '"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif', color: C.ink }}>
         <div style={{ background: 'linear-gradient(135deg,#0ea5e9,#38bdf8)', color: 'white', padding: '14px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div>
-            <div style={{ fontSize: 17, fontWeight: 900, letterSpacing: '-0.5px' }}>레일 절단 · 작업 요청서 <span style={{ fontSize: 11, opacity: .85 }}>v9</span></div>
+            <div style={{ fontSize: 17, fontWeight: 900, letterSpacing: '-0.5px' }}>레일 절단 · 작업 요청서 <span style={{ fontSize: 11, opacity: .85 }}>v9.3</span></div>
             <div style={{ fontSize: 11, opacity: .9, marginTop: 2 }}>주문 붙여넣기 → 절단 계획 → PDF | 태광베어링</div>
           </div>
           <button onClick={resetAll} style={{ background: 'rgba(255,255,255,.2)', color: 'white', border: '1px solid rgba(255,255,255,.5)', borderRadius: 8, padding: '7px 12px', fontSize: 13, fontWeight: 700 }}>새 작업</button>
@@ -725,7 +875,47 @@ function App() {
             <textarea value={orderText} onChange={e => setOrderText(e.target.value)} rows={5}
               placeholder={'카톡·메일 주문 문구를 그대로 붙여 넣으세요\n예) ' + SAMPLE.split('\n').join('\n    ')}
               style={{ ...inp, fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 14, resize: 'vertical' }} />
-            {!orderText && <button onClick={() => setOrderText(SAMPLE)} style={{ marginTop: 6, background: 'none', border: 'none', color: C.skyD, fontSize: 12, textDecoration: 'underline' }}>예시 넣어보기</button>}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+              <button onClick={() => fileRef.current?.click()} disabled={ocr?.busy}
+                style={{ background: C.skyL, color: C.skyD, border: `1.5px solid ${C.sky}`, borderRadius: 8, padding: '8px 12px', fontSize: 14, fontWeight: 800 }}>
+                📷 이미지에서 읽기
+              </button>
+              <input ref={fileRef} type="file" accept="image/*" multiple style={{ display: 'none' }}
+                onChange={e => { runOcr(e.target.files); e.target.value = ''; }} />
+              <span style={{ fontSize: 11, color: C.sub }}>카톡 캡처·발주서 사진 · PC는 캡처 후 Ctrl+V</span>
+              {!orderText && <button onClick={() => setOrderText(SAMPLE)} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: C.skyD, fontSize: 12, textDecoration: 'underline' }}>예시 넣어보기</button>}
+            </div>
+            {ocr && (
+              <div style={{ marginTop: 10, border: `1.5px dashed ${C.sky}`, borderRadius: 10, padding: 10, background: '#f8fdff' }}>
+                {ocr.busy ? (
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: C.skyD, marginBottom: 6 }}>{ocr.msg}</div>
+                    <div style={{ height: 6, background: C.skyL, borderRadius: 3, overflow: 'hidden' }}>
+                      <div style={{ width: (ocr.pct || 0) + '%', height: '100%', background: C.sky, transition: 'width .2s' }} />
+                    </div>
+                  </div>
+                ) : ocr.error ? (
+                  <div style={{ fontSize: 13, color: '#dc2626' }}>{ocr.error} <button onClick={() => setOcr(null)} style={{ marginLeft: 8, background: 'none', border: 'none', color: C.sub, textDecoration: 'underline' }}>닫기</button></div>
+                ) : (
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: ocr.empty ? '#b45309' : C.skyD, marginBottom: 6 }}>
+                      {ocr.empty ? '규격을 찾지 못했습니다 — 이미지가 흐리거나 손글씨면 직접 입력해 주세요' : `이미지에서 ${ocr.text.split('\n').length}줄 읽음 — 이미지와 대조해 고친 뒤 추가하세요`}
+                    </div>
+                    {ocr.thumbs.length > 0 && <div style={{ display: 'flex', gap: 6, overflowX: 'auto', marginBottom: 6 }}>
+                      {ocr.thumbs.map((u, i) => <a key={i} href={u} target="_blank" rel="noreferrer"><img src={u} style={{ maxHeight: 120, maxWidth: '100%', border: `1px solid ${C.line}`, borderRadius: 4 }} /></a>)}
+                    </div>}
+                    <textarea value={ocr.text} onChange={e => setOcr(o => ({ ...o, text: e.target.value, empty: false }))} rows={Math.min(8, Math.max(2, ocr.text.split('\n').length + 1))}
+                      placeholder={ocr.empty ? '여기에 직접 입력해도 됩니다' : ''}
+                      style={{ ...inp, fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 13.5, resize: 'vertical' }} />
+                    <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+                      <button onClick={addOcr} disabled={!ocr.text.trim()} style={{ flex: 1, background: ocr.text.trim() ? C.sky : '#cbd5e1', color: 'white', border: 'none', borderRadius: 8, padding: '9px', fontSize: 14, fontWeight: 800 }}>주문에 추가</button>
+                      <button onClick={() => setOcr(null)} style={{ background: 'white', color: C.sub, border: `1px solid ${C.line}`, borderRadius: 8, padding: '9px 14px', fontSize: 13 }}>취소</button>
+                    </div>
+                    {ocr.empty && ocr.raw && <details style={{ marginTop: 6, fontSize: 11, color: C.sub }}><summary>인식된 전체 글자 보기</summary><pre style={{ whiteSpace: 'pre-wrap' }}>{ocr.raw}</pre></details>}
+                  </div>
+                )}
+              </div>
+            )}
             {realItems.length > 0 && (
               <div style={{ marginTop: 10 }}>
                 {realItems.map((it, i) => {
@@ -886,7 +1076,8 @@ function App() {
 ReactDOM.createRoot(document.getElementById('root')).render(<App />);
 
   </script>
-  <!-- v9.2 (2026-12-15): 추천 G 양쪽 동일(표준 G에 가장 가까운 대칭값) -->
+  <!-- v9.3 (2026-12-15): 이미지(카톡 캡처·발주서) 글자 인식으로 주문 읽기, G 하나 표기(G20) 지원 -->
+  <!-- v9.2 (2026-12-15): 추천 G 양쪽 동일 -->
   <!-- v9 (2026-12-13): 주문 붙여넣기 → 피치 기준 절단 계획 → 사내 양식 작업 요청서 PDF -->
 </body>
 </html>
