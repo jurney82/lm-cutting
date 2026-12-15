@@ -68,8 +68,16 @@ const PITCH_DB = {
   HSR: { 15:60, 20:60, 25:60, 30:80, 35:80, 45:105, 55:120, 65:150 },
   SR:  { 15:60, 20:60, 25:60, 30:80, 35:80 },
   SHS: { 15:60, 20:60, 25:60, 30:80, 35:80, 45:105, 55:120 },
-  SRS: { 9:20, 12:25, 15:40, '9W':30, '12W':40, '15W':40 },
+  SRS: { 9:20, 12:25, 15:40, 20:60, 25:60, '9W':30, '12W':40, '15W':40 },
 };
+// THK 카탈로그 표준 G (LM 전체 카다록 A1-104·118·164·206·222) — SSR은 SR과 동일
+const STD_G = {
+  HSR: { 15:20, 20:20, 25:20, 30:20, 35:20, 45:22.5, 55:30, 65:35 },
+  SR:  { 15:20, 20:20, 25:20, 30:20, 35:20 },
+  SHS: { 15:20, 20:20, 25:20, 30:20, 35:20, 45:22.5, 55:30 },
+  SRS: { 9:7.5, 12:10, 15:15, 20:20, 25:20, '9W':10, '12W':15, '15W':15 },
+};
+const MIN_END_G = 5; // 끝단 G 최소
 const RAW_STD = [3000, 4000];          // HSR·SR·SHS 원장
 const RAW_SRS = [1600, 1430, 1420, 2000]; // SRS 원장
 const INHOUSE_MAX = 45;                // 사내 절단 최대 사이즈
@@ -80,8 +88,10 @@ function specInfo(series, size, wide) {
   const isSRS = ser === 'SRS';
   const w = isSRS && !!wide;
   const key = ser + size + (w ? 'W' : '');
-  const pitch = (PITCH_DB[ser] || {})[w ? size + 'W' : Number(size)] || null;
-  return { ser, size: Number(size), wide: w, key, pitch, isSRS };
+  const k = w ? size + 'W' : Number(size);
+  const pitch = (PITCH_DB[ser] || {})[k] || null;
+  const stdG = (STD_G[ser] || {})[k] || null;
+  return { ser, size: Number(size), wide: w, key, pitch, stdG, isSRS };
 }
 
 // 악성재고 기준 (미만이면 악성)
@@ -104,6 +114,17 @@ function symG(len, p, floor) {
   return g === undefined ? c[1] : g;
 }
 const rawG = (L, p) => symG(L, p, 10);
+
+// G 미기재 시 추천 G: 앞 = 카탈로그 표준 G, 뒤 = 나머지. 뒤가 5 미만이면 대칭, 그래도 안 되면 뒤 + 피치
+function recG(len, spec) {
+  const p = spec.pitch, G = spec.stdG || symG(len, p, 0);
+  if (len < 2 * MIN_END_G) return [G, G];
+  const r = r1(((len - G) % p + p) % p);
+  if (r >= MIN_END_G - 0.01) return [G, r];
+  const s = r1((((len % p) + p) % p) / 2);
+  if (s >= MIN_END_G - 0.01) return [s, s];
+  return [G, r1(r + p)];
+}
 
 function norm(s) {
   return String(s).toUpperCase()
@@ -159,8 +180,8 @@ function checkItem(it) {
   const maxRaw = sp.isSRS ? Math.max(...RAW_SRS) : Math.max(...RAW_STD);
   let o = { ...it };
   if (!o.gGiven && sp.pitch) {
-    const g = symG(o.len, sp.pitch, 0);
-    o.fG = g; o.bG = g; o.gAssumed = true;
+    const [a, b] = recG(o.len, sp);
+    o.fG = a; o.bG = b; o.gAssumed = true;
   }
   if (o.T) return { ...o, status: 'out', msg: '연결가공 — 절단 계획 제외(수동)' };
   if (!sp.isSRS && sp.size > INHOUSE_MAX) return { ...o, status: 'out', msg: '사내 절단 불가(55번 이상)' };
@@ -170,11 +191,11 @@ function checkItem(it) {
   const net = o.len - o.fG - o.bG;
   const nh = Math.round(net / p) + 1;
   if (net < 0 || Math.abs(net - (nh - 1) * p) > 0.5) {
-    const g = symG(o.len, p, 0);
-    return { ...o, status: 'err', msg: `G값이 피치(${p})와 안 맞음 — 대칭이면 ${fmt(g)}/${fmt(g)}` };
+    const [a, b] = recG(o.len, sp);
+    return { ...o, status: 'err', msg: `G값이 피치(${p})와 안 맞음 — 추천 G ${fmt(a)}/${fmt(b)}` };
   }
   o.holes = nh;
-  if (o.gAssumed) return { ...o, status: 'warn', msg: `G 미기재 → ${fmt(o.fG)}/${fmt(o.bG)}로 계산 (확인 필요)` };
+  if (o.gAssumed) return { ...o, status: 'rec', msg: `G 미기재 → 추천 G ${fmt(o.fG)}/${fmt(o.bG)} 적용 (표준 G${fmt(sp.stdG || o.fG)} 기준)` };
   return { ...o, status: 'ok', msg: '' };
 }
 
@@ -317,7 +338,7 @@ function cmp(a, b) { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) retur
 function buildPlan(items, stockLines, rawCfg, minTrim) {
   const groups = {};
   items.forEach(it => {
-    if (it.status !== 'ok' && it.status !== 'warn') return;
+    if (it.status !== 'ok' && it.status !== 'warn' && it.status !== 'rec') return;
     (groups[it.spec.key] = groups[it.spec.key] || { spec: it.spec, items: [], stocks: [] }).items.push(it);
   });
   stockLines.filter(s => s && s.ok).forEach(s => { if (groups[s.spec.key]) groups[s.spec.key].stocks.push(s); });
@@ -339,7 +360,7 @@ function rawCountText(rc) {
   return Object.entries(rc).map(([L, c]) => `원장 ${L}L×${c}`).join(', ');
 }
 
-if (typeof module !== 'undefined') module.exports = { parseOrderLine, checkItem, parseStockLine, buildPlan, planSpec, specInfo, symG, rawG, fmt, badLimit };
+if (typeof module !== 'undefined') module.exports = { recG, parseOrderLine, checkItem, parseStockLine, buildPlan, planSpec, specInfo, symG, rawG, fmt, badLimit };
 
   </script>
   <script type="text/babel" data-presets="react">
@@ -361,7 +382,7 @@ const h2 = { fontSize: 14, fontWeight: 800, color: C.skyD, marginBottom: 10, dis
 const inp = { width: '100%', border: `1.5px solid ${C.line}`, borderRadius: 8, padding: '9px 10px', fontSize: 15, outline: 'none', fontFamily: 'inherit', background: 'white' };
 const lbl = { fontSize: 12, fontWeight: 700, color: C.sub, marginBottom: 4, display: 'block' };
 const chip = (bg, fg) => ({ display: 'inline-block', background: bg, color: fg, fontSize: 11, fontWeight: 700, borderRadius: 5, padding: '2px 7px', whiteSpace: 'nowrap' });
-const STATUS = { ok: ['#dcfce7', '#166534', '정상'], warn: ['#fef3c7', '#92400e', '확인'], out: ['#e2e8f0', '#334155', '제외'], err: ['#fee2e2', '#991b1b', '오류'] };
+const STATUS = { ok: ['#dcfce7', '#166534', '정상'], rec: ['#e0f2fe', '#0369a1', '추천G'], warn: ['#fef3c7', '#92400e', '확인'], out: ['#e2e8f0', '#334155', '제외'], err: ['#fee2e2', '#991b1b', '오류'] };
 
 // ── 레일 절단 도식 ──
 function BarDiagram({ bar, colorOf, print }) {
@@ -861,6 +882,7 @@ function App() {
 ReactDOM.createRoot(document.getElementById('root')).render(<App />);
 
   </script>
+  <!-- v9.1 (2026-12-15): G 미기재 시 THK 카탈로그 표준 G 기준 추천 G 적용 -->
   <!-- v9 (2026-12-13): 주문 붙여넣기 → 피치 기준 절단 계획 → 사내 양식 작업 요청서 PDF -->
 </body>
 </html>
