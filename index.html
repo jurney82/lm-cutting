@@ -4,7 +4,7 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <meta name="theme-color" content="#0ea5e9"/>
-  <title>레일 절단 · 작업 요청서 v9.5</title>
+  <title>레일 절단 · 작업 요청서 v9.6</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
@@ -413,6 +413,14 @@ const nextNo = (recs, iso) => {
   const n = recs.filter(r => (r.no || '').startsWith(p)).map(r => parseInt(r.no.slice(p.length)) || 0);
   return p + String((n.length ? Math.max(...n) : 0) + 1).padStart(2, '0');
 };
+const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+const SYNC_LS = 'lmcut9_sync', PEND_LS = 'lmcut9_pending', PULL_LS = 'lmcut9_lastpull';
+const SYNC_KEY = typeof PW_HASH !== 'undefined' ? PW_HASH : '';
+const hhmm = () => new Date().toTimeString().slice(0, 5);
+const live = r => !r.deleted;
+// 작업자용 연결 링크(#s=...)로 열면 공유 주소 저장
+(() => { const m = location.hash.match(/[#&]s=([^&]+)/); if (m) { try { lsSet(SYNC_LS, atob(decodeURIComponent(m[1]))); lsSet(PULL_LS, '0'); } catch (e) {} history.replaceState(null, '', location.pathname); } })();
 const stepDone = st => !!(st && st.date);
 function recStatus(r) {
   const pg = r.progress || {};
@@ -735,7 +743,10 @@ async function ocrImage(file) {
 }
 
 // ── 이력 화면 ──
-function HistView({ records, setRecords, onLoad, currentId, onDetachCurrent, flash }) {
+function HistView({ records: allRecords, setRecords, onLoad, currentId, onDetachCurrent, flash, syncUrl, sync, pendN, onConnect, onSyncNow }) {
+  const records = allRecords.filter(live);
+  const [urlIn, setUrlIn] = useState('');
+  const [showConn, setShowConn] = useState(false);
   const [q, setQ] = useState('');
   const [flt, setFlt] = useState('open');
   const [openId, setOpenId] = useState(null);
@@ -751,11 +762,11 @@ function HistView({ records, setRecords, onLoad, currentId, onDetachCurrent, fla
 
   const setStep = (id, step, patch) => setRecords(prev => prev.map(r => r.id !== id ? r : {
     ...r, progress: { ...(r.progress || {}), [step]: { ...((r.progress || {})[step] || {}), ...patch } },
-    updatedAt: new Date().toLocaleString('ko-KR', { hour12: false }) }));
+    updatedAt: new Date().toLocaleString('ko-KR', { hour12: false }), ts: Date.now() }), [id]);
   const rememberWorker = w => { setLastWorker(w); try { localStorage.setItem('lmcut9_worker', w); } catch (e) {} };
   const del = r => {
     if (!window.confirm(`No. ${r.no} ${r.info?.customer || ''} 이력을 삭제할까요?`)) return;
-    setRecords(prev => prev.filter(x => x.id !== r.id));
+    setRecords(prev => prev.map(x => x.id === r.id ? { ...x, deleted: true, ts: Date.now() } : x), [r.id]);
     if (r.id === currentId) onDetachCurrent();
   };
 
@@ -801,11 +812,12 @@ function HistView({ records, setRecords, onLoad, currentId, onDetachCurrent, fla
       const inc = Array.isArray(d) ? d : d.records;
       if (!Array.isArray(inc)) throw new Error('형식이 맞지 않습니다');
       let added = 0, upd = 0;
+      const ids = inc.filter(r => r && r.id).map(r => r.id);
       setRecords(prev => {
         const map = new Map(prev.map(r => [r.id, r]));
-        inc.forEach(r => { if (!r || !r.id) return; if (map.has(r.id)) upd++; else added++; map.set(r.id, { ...map.get(r.id), ...r }); });
+        inc.forEach(r => { if (!r || !r.id) return; if (map.has(r.id)) upd++; else added++; map.set(r.id, { ...map.get(r.id), ...r, ts: Date.now() }); });
         return [...map.values()].sort((x, y) => (y.no || '').localeCompare(x.no || ''));
-      });
+      }, ids);
       setTimeout(() => flash(`백업 불러옴: 새로 ${added}건, 갱신 ${upd}건`), 50);
     } catch (e) { alert('백업 파일을 읽지 못했습니다: ' + e.message); }
   };
@@ -818,6 +830,38 @@ function HistView({ records, setRecords, onLoad, currentId, onDetachCurrent, fla
 
   return (
     <div style={{ maxWidth: 760, margin: '0 auto', padding: 12 }}>
+      <div style={{ ...card, padding: '10px 14px', background: syncUrl ? (sync.st === 'err' ? '#fff7ed' : '#f0fdf4') : '#f8fafc' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 13 }}>
+          {!syncUrl ? <b style={{ color: C.sub }}>📱 이 기기에만 저장 중</b>
+            : sync.st === 'err' ? <b style={{ color: '#c2410c' }}>⚠ 공유 저장소 연결 안 됨 — 연결되면 자동 전송</b>
+            : <b style={{ color: '#15803d' }}>☁ 공유 중{sync.st === 'busy' ? ' · 동기화 중…' : sync.at ? ` · ${sync.at} 동기화` : ''}</b>}
+          {syncUrl && pendN > 0 && <span style={chip('#fef3c7', '#92400e')}>전송 대기 {pendN}</span>}
+          <span style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
+            {syncUrl && <button onClick={onSyncNow} style={{ ...smallBtn, padding: '4px 8px' }}>↻ 새로고침</button>}
+            <button onClick={() => setShowConn(v => !v)} style={{ ...smallBtn, padding: '4px 8px' }}>{syncUrl ? '설정' : '공유 연결'}</button>
+          </span>
+        </div>
+        {sync.st === 'err' && sync.msg && <div style={{ fontSize: 11, color: '#c2410c', marginTop: 4 }}>{sync.msg}</div>}
+        {showConn && (
+          <div style={{ marginTop: 8, fontSize: 12, color: C.sub }}>
+            {!syncUrl ? <>
+              <div style={{ marginBottom: 6 }}>구글 시트 Apps Script 「웹 앱 URL」을 붙여넣으면 모든 작업자가 같은 이력을 씁니다.</div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input value={urlIn} onChange={e => setUrlIn(e.target.value)} placeholder="https://script.google.com/macros/s/.../exec" style={{ ...inp, fontSize: 13, padding: '7px 8px' }} />
+                <button onClick={() => onConnect(urlIn)} style={{ ...smallBtn, background: C.sky, color: 'white', border: 'none', whiteSpace: 'nowrap' }}>연결</button>
+              </div>
+            </> : <>
+              <div style={{ marginBottom: 6 }}>작업자에게 아래 링크를 카톡으로 보내면, 그 링크로 한 번 열 때 자동으로 연결됩니다.</div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button onClick={() => { const l = location.origin + location.pathname + '#s=' + encodeURIComponent(btoa(syncUrl)); (navigator.clipboard ? navigator.clipboard.writeText(l).then(() => flash('작업자용 연결 링크를 복사했습니다')) : prompt('이 링크를 복사하세요', l)); }}
+                  style={{ ...smallBtn }}>🔗 작업자용 연결 링크 복사</button>
+                <button onClick={() => { if (window.confirm('이 기기에서 공유 연결을 끊을까요? (시트의 기록은 그대로 남습니다)')) onConnect(''); }} style={{ ...smallBtn, color: '#ef4444' }}>연결 해제</button>
+              </div>
+            </>}
+          </div>
+        )}
+      </div>
+
       <div style={card}>
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="🔍 발주처 · 형번 · 작업번호 · 요청인 검색" style={inp} />
         <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
@@ -829,7 +873,7 @@ function HistView({ records, setRecords, onLoad, currentId, onDetachCurrent, fla
           <button onClick={() => bkRef.current?.click()} style={smallBtn}>📥 백업 불러오기</button>
           <input ref={bkRef} type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={e => { restore(e.target.files[0]); e.target.value = ''; }} />
         </div>
-        <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 6 }}>이력은 이 기기(브라우저)에 저장됩니다. 기기를 바꾸거나 정리하기 전엔 백업 저장을 해 두세요.</div>
+        {!syncUrl && <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 6 }}>공유 연결 전에는 이 기기(브라우저)에만 저장됩니다. 기기를 바꾸기 전엔 백업 저장을 해 두세요.</div>}
       </div>
 
       {!shown.length && <div style={{ textAlign: 'center', color: '#94a3b8', fontSize: 13, padding: 30 }}>
@@ -912,6 +956,11 @@ function App() {
   const [currentId, setCurrentId] = useState(null);
   const [view, setView] = useState('form');
   const [toast, setToast] = useState('');
+  const [syncUrl, setSyncUrlRaw] = useState(() => lsGet(SYNC_LS) || '');
+  const [sync, setSync] = useState({ st: 'off', at: '', msg: '' });
+  const pendingRef = useRef(new Set((() => { try { return JSON.parse(lsGet(PEND_LS) || '[]'); } catch (e) { return []; } })()));
+  const [pendN, setPendN] = useState(pendingRef.current.size);
+  const recRef = useRef([]), syncRef = useRef(syncUrl), pushTimer = useRef(null);
   const [showPreview, setShowPreview] = useState(true);
   const [busy, setBusy] = useState(false);
   const [ocr, setOcr] = useState(null); // {busy, pct, msg, thumbs:[], text, empty, raw}
@@ -936,7 +985,7 @@ function App() {
       const old = JSON.parse(localStorage.getItem('lmcut9_history') || '[]');
       if (Array.isArray(old) && old.length) {
         [...old].reverse().forEach(en => { recs = [{ id: en.id || uid(), no: nextNo(recs, en.info?.orderDate), createdAt: en.savedAt, updatedAt: en.savedAt,
-          info: en.info, orderText: en.orderText, stockText: en.stockText || '', rawCfg: en.rawCfg || {}, progress: {}, sum: en.sum || '' }, ...recs]; });
+          info: en.info, orderText: en.orderText, stockText: en.stockText || '', rawCfg: en.rawCfg || {}, progress: {}, sum: en.sum || '', ts: 1 }, ...recs]; });
         storeRecords(recs); localStorage.removeItem('lmcut9_history');
       }
       setRecordsRaw(recs);
@@ -972,8 +1021,77 @@ function App() {
   const setMode = (key, mode) => setRawCfg(c => ({ ...c, [key]: { ...(c[key] || {}), mode } }));
   const setRawG = (key, g) => setRawCfg(c => ({ ...c, [key]: { ...(c[key] || {}), g } }));
 
-  const setRecords = fn => setRecordsRaw(prev => { const nx = typeof fn === 'function' ? fn(prev) : fn; storeRecords(nx); return nx; });
-  const curRec = records.find(r => r.id === currentId) || null;
+  useEffect(() => { recRef.current = records; }, [records]);
+  const savePend = () => { lsSet(PEND_LS, JSON.stringify([...pendingRef.current])); setPendN(pendingRef.current.size); };
+  const setRecords = (fn, dirty) => {
+    setRecordsRaw(prev => { const nx = typeof fn === 'function' ? fn(prev) : fn; storeRecords(nx); recRef.current = nx; return nx; });
+    if (dirty && dirty.length) { dirty.forEach(id => pendingRef.current.add(id)); savePend(); schedulePush(); }
+  };
+  const schedulePush = () => { clearTimeout(pushTimer.current); pushTimer.current = setTimeout(() => pushNow(), 1200); };
+  const pushNow = async () => {
+    const url = syncRef.current;
+    if (!url || !pendingRef.current.size) return;
+    const ids = [...pendingRef.current];
+    const recs = recRef.current.filter(r => ids.includes(r.id));
+    setSync(s => ({ ...s, st: 'busy' }));
+    try {
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key: SYNC_KEY, records: recs }) });
+      const j = await res.json();
+      if (!j.ok) throw new Error(j.error || '저장 실패');
+      ids.forEach(i => pendingRef.current.delete(i)); savePend();
+      const rn = j.renumbered || {};
+      if (Object.keys(rn).length) {
+        setRecordsRaw(prev => { const nx = prev.map(r => rn[r.id] ? { ...r, no: rn[r.id] } : r); storeRecords(nx); recRef.current = nx; return nx; });
+        flash('다른 작업자와 번호가 겹쳐 작업번호를 바꿨습니다: ' + Object.values(rn).join(', '));
+      }
+      setSync({ st: 'ok', at: hhmm(), msg: '' });
+      if ((j.skipped || []).length) pullNow(true);
+    } catch (e) { setSync({ st: 'err', at: '', msg: e.message || '연결 실패' }); }
+  };
+  const pullNow = async (full) => {
+    const url = syncRef.current;
+    if (!url) return;
+    const since = full ? 0 : Number(lsGet(PULL_LS) || 0);
+    setSync(s => ({ ...s, st: 'busy' }));
+    try {
+      const res = await fetch(`${url}?key=${encodeURIComponent(SYNC_KEY)}&since=${since}`);
+      const j = await res.json();
+      if (!j.ok) throw new Error(j.error || '불러오기 실패');
+      if (j.records.length) setRecordsRaw(prev => {
+        const map = new Map(prev.map(r => [r.id, r]));
+        j.records.forEach(r => { const l = map.get(r.id); if (!l || (!pendingRef.current.has(r.id) && (r.ts || 0) >= (l.ts || 0))) map.set(r.id, r); });
+        const nx = [...map.values()].sort((x, y) => (y.no || '').localeCompare(x.no || ''));
+        storeRecords(nx); recRef.current = nx; return nx;
+      });
+      lsSet(PULL_LS, String(j.now - 120000));
+      setSync({ st: 'ok', at: hhmm(), msg: '' });
+      if (pendingRef.current.size) pushNow();
+    } catch (e) { setSync({ st: 'err', at: '', msg: e.message || '연결 실패' }); }
+  };
+  const connectSync = async (url) => {
+    url = (url || '').trim();
+    if (url && !/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { alert('구글 Apps Script 웹 앱 주소(https://script.google.com/...)를 넣어 주세요.'); return; }
+    if (url) {
+      try { const r = await fetch(`${url}?key=${encodeURIComponent(SYNC_KEY)}&ping=1`); const j = await r.json(); if (!j.ok) throw new Error(j.error); }
+      catch (e) { alert('연결하지 못했습니다: ' + (e.message || '') + '\n배포 시 액세스 권한을 "모든 사용자"로 했는지 확인해 주세요.'); return; }
+    }
+    lsSet(SYNC_LS, url); lsSet(PULL_LS, '0'); syncRef.current = url; setSyncUrlRaw(url);
+    if (!url) { setSync({ st: 'off', at: '', msg: '' }); return; }
+    recRef.current.forEach(r => pendingRef.current.add(r.id)); savePend(); // 이 기기 기록 올리기
+    await pullNow(true);
+    flash('공유 저장소에 연결했습니다');
+  };
+  useEffect(() => {
+    syncRef.current = syncUrl;
+    if (!syncUrl) return;
+    pullNow(true);
+    const t = setInterval(() => { if (document.visibilityState === 'visible') pullNow(false); }, 60000);
+    const vis = () => { if (document.visibilityState === 'visible') pullNow(false); };
+    document.addEventListener('visibilitychange', vis);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', vis); };
+  }, [syncUrl]);
+  useEffect(() => { if (view === 'hist' && syncUrl) pullNow(false); }, [view]);
+  const curRec = records.find(r => r.id === currentId && live(r)) || null;
   const docNo = curRec ? curRec.no : nextNo(records);
   const flash = m => { setToast(m); setTimeout(() => setToast(''), 2200); };
 
@@ -986,13 +1104,13 @@ function App() {
     const remain = plans.flatMap(p => p.remainders.map(r => ({ label: r.label, len: r.len, bad: r.bad })));
     const used = plans.flatMap(p => p.stockUsed);
     const raw = plans.map(p => ({ spec: p.spec.key, rawCount: p.rawCount }));
-    const base = { info, orderText, stockText, rawCfg, lines, sum, notes, remain, used, raw, updatedAt: now };
+    const base = { info, orderText, stockText, rawCfg, lines, sum, notes, remain, used, raw, updatedAt: now, ts: Date.now() };
     let id = curRec ? curRec.id : uid();
     setRecords(prev => {
       const ex = prev.find(r => r.id === id);
       if (ex) return prev.map(r => r.id === id ? { ...r, ...base } : r);
       return [{ id, no: docNo, createdAt: now, progress: {}, ...base }, ...prev];
-    });
+    }, [id]);
     setCurrentId(id);
     if (!silent) flash(`이력에 저장했습니다 (No. ${docNo})`);
     return id;
@@ -1072,19 +1190,19 @@ function App() {
       <div className="app" style={{ background: C.bg, minHeight: '100vh', paddingBottom: 90, fontFamily: '"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif', color: C.ink }}>
         <div style={{ background: 'linear-gradient(135deg,#0ea5e9,#38bdf8)', color: 'white', padding: '14px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div>
-            <div style={{ fontSize: 17, fontWeight: 900, letterSpacing: '-0.5px' }}>레일 절단 · 작업 요청서 <span style={{ fontSize: 11, opacity: .85 }}>v9.5</span></div>
+            <div style={{ fontSize: 17, fontWeight: 900, letterSpacing: '-0.5px' }}>레일 절단 · 작업 요청서 <span style={{ fontSize: 11, opacity: .85 }}>v9.6</span></div>
             <div style={{ fontSize: 11, opacity: .9, marginTop: 2 }}>주문 붙여넣기 → 절단 계획 → PDF | 태광베어링</div>
           </div>
           <button onClick={resetAll} style={{ background: 'rgba(255,255,255,.2)', color: 'white', border: '1px solid rgba(255,255,255,.5)', borderRadius: 8, padding: '7px 12px', fontSize: 13, fontWeight: 700 }}>새 작업</button>
         </div>
         <div style={{ display: 'flex', background: 'white', borderBottom: `1px solid ${C.line}`, position: 'sticky', top: 0, zIndex: 5 }}>
-          {[['form', '📝 작업 요청서' + (curRec ? ` · ${curRec.no}` : '')], ['hist', `📂 이력 ${records.length}건`]].map(([k, t]) => (
+          {[['form', '📝 작업 요청서' + (curRec ? ` · ${curRec.no}` : '')], ['hist', `📂 이력 ${records.filter(live).length}건`]].map(([k, t]) => (
             <button key={k} onClick={() => setView(k)} style={{ flex: 1, padding: '11px 6px', border: 'none', background: 'none', fontSize: 14, fontWeight: 800,
               color: view === k ? C.skyD : '#94a3b8', borderBottom: view === k ? `3px solid ${C.sky}` : '3px solid transparent' }}>{t}</button>
           ))}
         </div>
         {toast && <div style={{ position: 'fixed', top: 70, left: '50%', transform: 'translateX(-50%)', background: '#0f172a', color: 'white', padding: '9px 16px', borderRadius: 20, fontSize: 13, fontWeight: 700, zIndex: 50 }}>{toast}</div>}
-        {view === 'hist' && <HistView records={records} setRecords={setRecords} onLoad={loadRecord} currentId={currentId} onDetachCurrent={() => setCurrentId(null)} flash={flash} />}
+        {view === 'hist' && <HistView records={records} setRecords={setRecords} onLoad={loadRecord} currentId={currentId} onDetachCurrent={() => setCurrentId(null)} flash={flash} syncUrl={syncUrl} sync={sync} pendN={pendN} onConnect={connectSync} onSyncNow={() => pullNow(true)} />}
 
         {view === 'form' && <div style={{ maxWidth: 760, margin: '0 auto', padding: 12 }}>
 
@@ -1305,7 +1423,8 @@ function App() {
 ReactDOM.createRoot(document.getElementById('root')).render(<App />);
 
   </script>
-  <!-- v9.5 (2026-12-15): 이력 관리 — 작업번호, 진행현황 9단계, 검색·필터, 엑셀 내보내기, 백업 -->
+  <!-- v9.6 (2026-12-15): 구글 시트(Apps Script) 공유 이력 동기화 -->
+  <!-- v9.5 (2026-12-15): 이력 관리 -->
   <!-- v9.4 (2026-12-15): 좌우 G 다르면 확인필요 -->
   <!-- v9.3 (2026-12-15): 이미지 글자 인식 -->
   <!-- v9 (2026-12-13): 주문 붙여넣기 → 피치 기준 절단 계획 → 사내 양식 작업 요청서 PDF -->
