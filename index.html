@@ -4,7 +4,7 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <meta name="theme-color" content="#0ea5e9"/>
-  <title>레일 절단 · 작업 요청서 v9.7</title>
+  <title>레일 절단 · 작업 요청서 v9.8</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
@@ -953,7 +953,7 @@ function HistView({ records: allRecords, setRecords, onLoad, currentId, onDetach
       </div>
 
       {!shown.length && <div style={{ textAlign: 'center', color: '#94a3b8', fontSize: 13, padding: 30 }}>
-        {records.length ? '조건에 맞는 이력이 없습니다' : '아직 이력이 없습니다 — 작업 요청서에서 💾 저장 또는 PDF 저장/인쇄하면 쌓입니다'}
+        {records.length ? '조건에 맞는 이력이 없습니다' : '아직 이력이 없습니다 — 작업 요청서를 출력(PDF 저장·인쇄)하면 쌓입니다'}
       </div>}
 
       {shown.map(r => {
@@ -1190,7 +1190,7 @@ function App() {
       return [{ id, no: docNo, createdAt: now, progress: {}, ...base }, ...prev];
     }, [id]);
     setCurrentId(id);
-    if (!silent) flash(`이력에 저장했습니다 (No. ${docNo})`);
+    if (!silent) flash(`출력 완료 · 이력에 등록 (No. ${docNo})`);
     return id;
   };
   const loadRecord = r => {
@@ -1230,11 +1230,11 @@ function App() {
         }
       }
       doc.save(fileBase + '.pdf');
-      saveRecord(true);
+      saveRecord(false);
     } catch (e) { alert('PDF 저장 중 오류: ' + e.message); }
     setBusy(false);
   };
-  const doPrint = () => { saveRecord(true); setTimeout(() => window.print(), 50); };
+  const doPrint = () => { saveRecord(true); setTimeout(() => window.print(), 50); };  // 인쇄 = 출력 → 이력 등록
 
   const runOcr = async files => {
     const imgs = Array.from(files || []).filter(f => f && f.type && f.type.startsWith('image/'));
@@ -1268,7 +1268,7 @@ function App() {
       <div className="app" style={{ background: C.bg, minHeight: '100vh', paddingBottom: 90, fontFamily: '"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif', color: C.ink }}>
         <div style={{ background: 'linear-gradient(135deg,#0ea5e9,#38bdf8)', color: 'white', padding: '14px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div>
-            <div style={{ fontSize: 17, fontWeight: 900, letterSpacing: '-0.5px' }}>레일 절단 · 작업 요청서 <span style={{ fontSize: 11, opacity: .85 }}>v9.7</span></div>
+            <div style={{ fontSize: 17, fontWeight: 900, letterSpacing: '-0.5px' }}>레일 절단 · 작업 요청서 <span style={{ fontSize: 11, opacity: .85 }}>v9.8</span></div>
             <div style={{ fontSize: 11, opacity: .9, marginTop: 2 }}>주문 붙여넣기 → 절단 계획 → PDF | 태광베어링</div>
           </div>
           <button onClick={resetAll} style={{ background: 'rgba(255,255,255,.2)', color: 'white', border: '1px solid rgba(255,255,255,.5)', borderRadius: 8, padding: '7px 12px', fontSize: 13, fontWeight: 700 }}>새 작업</button>
@@ -1288,7 +1288,7 @@ function App() {
             <div style={{ ...card, padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', background: '#f8fdff' }}>
               <span style={chip(...REC_ST[recStatus(curRec)].slice(0, 2))}>{REC_ST[recStatus(curRec)][2]}</span>
               <span style={{ fontSize: 13, fontWeight: 800 }}>No. {curRec.no}</span>
-              <span style={{ fontSize: 12, color: C.sub }}>이력에서 불러온 작업 — 저장하면 덮어씁니다</span>
+              <span style={{ fontSize: 12, color: C.sub }}>이력에서 불러온 작업 — 다시 출력하면 이 번호에 덮어씁니다</span>
               <button onClick={() => setCurrentId(null)} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: C.skyD, fontSize: 12, textDecoration: 'underline' }}>새 번호로 복사</button>
             </div>
           )}
@@ -1502,7 +1502,6 @@ function App() {
             <button onClick={savePdf} disabled={busy} style={{ flex: 1, maxWidth: 360, background: C.sky, color: 'white', border: 'none', borderRadius: 10, padding: '13px', fontSize: 16, fontWeight: 900 }}>
               {busy ? '만드는 중…' : '📄 PDF 저장'}
             </button>
-            <button onClick={() => saveRecord(false)} style={{ flex: '0 0 84px', background: 'white', color: C.skyD, border: `2px solid ${C.sky}`, borderRadius: 10, fontSize: 15, fontWeight: 800 }}>💾 저장</button>
             <button onClick={doPrint} style={{ flex: '0 0 84px', background: 'white', color: C.skyD, border: `2px solid ${C.sky}`, borderRadius: 10, fontSize: 15, fontWeight: 800 }}>🖨 인쇄</button>
           </div>
         )}
@@ -1520,7 +1519,8 @@ function App() {
 ReactDOM.createRoot(document.getElementById('root')).render(<App />);
 
   </script>
-  <!-- v9.7 (2026-12-17): 발주내역 특이사항 강조(블럭 개수·C0/C1·F·E), 발주비고 크게·가운데, 미리보기 글자 크기 조절 -->
+  <!-- v9.8 (2026-12-17): 출력(PDF·인쇄) 시에만 이력 등록, 저장 버튼 제거 -->
+  <!-- v9.7 (2026-12-17): 발주내역 특이사항 강조, 발주비고 크게, 미리보기 글자 조절 -->
   <!-- v9.6 (2026-12-15): 구글 시트 공유 이력 -->
   <!-- v9.5 (2026-12-15): 이력 관리 -->
   <!-- v9.4 (2026-12-15): 좌우 G 다르면 확인필요 -->
