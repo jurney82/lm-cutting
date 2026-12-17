@@ -4,7 +4,7 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <meta name="theme-color" content="#0ea5e9"/>
-  <title>레일 절단 · 작업 요청서 v9.6</title>
+  <title>레일 절단 · 작업 요청서 v9.7</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
@@ -149,6 +149,45 @@ function ocrModelLines(text) {
 }
 
 const MODEL_RE = /(HSR|SSR|SHS|SRS|SR)\s?(\d{1,2})([A-Z][A-Z0-9]*)?/;
+
+// 형번 분해 → 강조용 조각: 기본(시리즈·사이즈·블럭형상) / 블럭 개수 / 씰 / 예압(C0·C1) / 특이 기호(F 레이던트, E 특주 등)
+const SEAL_RE = /(UU|SS|ZZ|DD|KK|LL|RR|GG|HH|JJ|TT|NN|PP)/;
+function splitModel(model) {
+  const m = String(model || '').match(MODEL_RE);
+  if (!m) return [{ t: model || '', k: 'base' }];
+  const head = m[1] + m[2];
+  const suf = m[3] || '';
+  const segs = [];
+  const sm = suf.match(SEAL_RE);
+  let pre = sm ? suf.slice(0, sm.index) : suf, seal = sm ? sm[0] : '', post = sm ? suf.slice(sm.index + 2) : '';
+  const cm = pre.match(/^([A-Z]*?)(\d+)$/);   // 블럭형상 + 개수 (HSR25C3 → C, 3)
+  if (cm && cm[2]) { segs.push({ t: head + cm[1], k: 'base' }); segs.push({ t: cm[2], k: 'count' }); }
+  else segs.push({ t: head + pre, k: 'base' });
+  if (seal) segs.push({ t: seal, k: 'seal' });
+  const pm = post.match(/C[01]/);
+  if (pm) {
+    if (pm.index > 0) segs.push({ t: post.slice(0, pm.index), k: 'ext' });
+    segs.push({ t: pm[0], k: 'pre' });
+    post = post.slice(pm.index + 2);
+  }
+  if (post) segs.push({ t: post, k: 'ext' });
+  return segs;
+}
+// 실수 방지용 설명 (블럭 3개 · 예압 C1 · 레이던트 · 특주)
+function modelNotes(segs) {
+  const out = [];
+  segs.forEach(s => {
+    if (s.k === 'count') out.push(`블럭 ${s.t}개`);
+    if (s.k === 'pre') out.push(`예압 ${s.t}`);
+    if (s.k === 'ext') {
+      let rest = s.t;
+      if (rest.includes('F')) { out.push('F 레이던트'); rest = rest.replace('F', ''); }
+      if (rest.includes('E')) { out.push('E 특주'); rest = rest.replace('E', ''); }
+      if (rest) out.push(`${rest} 특이기호`);
+    }
+  });
+  return out;
+}
 
 // 주문 1줄 인식
 function parseOrderLine(raw) {
@@ -391,11 +430,11 @@ function rawCountText(rc) {
   return Object.entries(rc).map(([L, c]) => `원장 ${L}L×${c}`).join(', ');
 }
 
-if (typeof module !== 'undefined') module.exports = { ocrFix, ocrModelLines, recG, parseOrderLine, checkItem, parseStockLine, buildPlan, planSpec, specInfo, symG, rawG, fmt, badLimit };
+if (typeof module !== 'undefined') module.exports = { splitModel, modelNotes, ocrFix, ocrModelLines, recG, parseOrderLine, checkItem, parseStockLine, buildPlan, planSpec, specInfo, symG, rawG, fmt, badLimit };
 
   </script>
   <script type="text/babel" data-presets="react">
-const { useState, useEffect, useMemo, useRef } = React;
+const { useState, useEffect, useMemo, useRef, useLayoutEffect } = React;
 
 const PALETTE = ['#0284c7','#dc2626','#7c3aed','#059669','#d97706','#db2777','#0891b2','#4f46e5','#65a30d','#ea580c','#0f766e','#9333ea'];
 const todayISO = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
@@ -490,13 +529,57 @@ function cutSteps(bar) {
   return { steps, cuts };
 }
 
+// ── 발주내역: 형번 특이사항 강조 + 칸에 맞게 자동 축소 ──
+const EMPH = { base: 0.82, seal: 0.82, count: 1.5, pre: 1.5, ext: 1.5 };
+function OrderList({ items, scale, emph, availW, availH }) {
+  const n = items.length;
+  const S = (n <= 3 ? 21 : n <= 6 ? 18 : n <= 10 ? 15 : 12) * (scale || 1);
+  const ref = useRef(null);
+  const [fit, setFit] = useState(1);
+  useLayoutEffect(() => {
+    const el = ref.current; if (!el) return;
+    const w = el.scrollWidth, h = el.scrollHeight;
+    if (!w || !h) return;
+    const want = Math.max(0.35, Math.min(1, fit * Math.min(availW / w, availH / h)));
+    if (want < fit - 0.01 || (fit < 1 && want > fit + 0.04)) setFit(want);
+  });
+  const z = S * fit;
+  return (
+    <table ref={ref} style={{ margin: '0 auto', borderCollapse: 'collapse', fontFamily: 'Arial,"Malgun Gothic",sans-serif' }}><tbody>
+      {items.map((it, i) => {
+        const segs = splitModel(it.model);
+        const notes = emph ? modelNotes(segs) : [];
+        const inline = n > 6; // 줄이 많으면 설명을 같은 줄 끝에
+        return (
+          <React.Fragment key={i}>
+            <tr>
+              <td style={{ textAlign: 'left', padding: `${z * 0.15}px 0 0`, whiteSpace: 'nowrap', verticalAlign: 'baseline' }}>
+                {segs.map((s, j) => {
+                  const k = emph ? EMPH[s.k] : 1;
+                  return <span key={j} style={{ fontSize: z * k, fontWeight: k > 1 ? 900 : 500, textDecoration: emph && s.k === 'ext' ? 'underline' : 'none' }}>{s.t}</span>;
+                })}
+                <span style={{ fontSize: z * (emph ? 1.05 : 1), fontWeight: emph ? 800 : 500 }}>
+                  +{fmt(it.len)}L{it.T && <span style={{ fontSize: z * (emph ? 1.5 : 1), fontWeight: 900 }}>T</span>}(G:{it.fG != null ? fmt(it.fG) : '?'}/{it.bG != null ? fmt(it.bG) : '?'})
+                </span>
+              </td>
+              <td style={{ paddingLeft: z * 2, whiteSpace: 'nowrap', fontSize: z * (emph ? 1.2 : 1), fontWeight: emph ? 900 : 500, verticalAlign: 'baseline' }}>{it.qty}EA</td>
+              {inline && <td style={{ paddingLeft: z, whiteSpace: 'nowrap', fontSize: z * 0.62, fontWeight: 700, verticalAlign: 'baseline' }}>{notes.length ? '◀ ' + notes.join(' · ') : ''}</td>}
+            </tr>
+            {!inline && notes.length > 0 && <tr><td colSpan={2} style={{ textAlign: 'left', fontSize: z * 0.58, fontWeight: 700, paddingBottom: z * 0.25, whiteSpace: 'nowrap' }}>▲ {notes.join(' · ')}</td></tr>}
+          </React.Fragment>
+        );
+      })}
+    </tbody></table>
+  );
+}
+
 // ── A4 1쪽: 작업 요청서 (사내 양식) ──
 const B = '1.5px solid #000';
-function FormPage({ info, items, notes, docNo, progress }) {
+function FormPage({ info, items, notes, docNo, progress, pcfg }) {
+  const cfg = { list: 1, note: 1, emph: true, noteAlign: 'center', ...(pcfg || {}) };
   const pg = progress || {};
   const td = (ex = {}) => ({ border: B, padding: '4px 8px', fontSize: 15, textAlign: 'center', verticalAlign: 'middle', ...ex });
   const listItems = items.filter(i => i.kind === 'item');
-  const fs = listItems.length > 14 ? 12 : listItems.length > 10 ? 14 : 16;
   const rows = STEPS;
   return (
     <div className="a4" style={{ width: 794, height: 1123, background: 'white', padding: '34px 46px 20px', color: '#000',
@@ -528,7 +611,7 @@ function FormPage({ info, items, notes, docNo, progress }) {
         <tbody>
           <tr style={{ height: 42 }}><td style={td()}>발주처명</td><td style={td({ fontWeight: 700 })}>{info.customer}</td><td style={td()}>작업 요청인</td><td style={td({ fontWeight: 700 })}>{info.requester}</td></tr>
           <tr style={{ height: 42 }}><td style={td()}>발주 일자</td><td style={td()}>{ymd(info.orderDate)}</td><td style={td()}>요청 납기</td><td style={td({ fontWeight: 700 })}>{ymd(info.dueDate)}</td></tr>
-          <tr style={{ height: 62 }}><td style={td()}>발주 비고</td><td colSpan={3} style={td({ textAlign: 'left', fontSize: 14, whiteSpace: 'pre-wrap' })}>{info.orderNote}</td></tr>
+          <tr style={{ height: 62 }}><td style={td()}>발주 비고</td><td colSpan={3} style={td({ textAlign: cfg.noteAlign, fontSize: Math.round(20 * cfg.note), fontWeight: 800, whiteSpace: 'pre-wrap', lineHeight: 1.25, padding: '4px 12px' })}>{info.orderNote}</td></tr>
         </tbody>
       </table>
 
@@ -537,17 +620,10 @@ function FormPage({ info, items, notes, docNo, progress }) {
         <tbody>
           <tr style={{ height: 28 }}><td style={td({ fontSize: 14 })}>발주내역</td><td style={td({ fontSize: 13 })}>비고(의뢰자 요청사항)</td></tr>
           <tr style={{ height: 286 }}>
-            <td style={td({ verticalAlign: 'middle', padding: '10px 20px' })}>
-              <table style={{ margin: '0 auto', borderCollapse: 'collapse' }}><tbody>
-                {listItems.map((it, i) => (
-                  <tr key={i}>
-                    <td style={{ fontSize: fs, padding: '2px 0', fontFamily: 'Arial,sans-serif', textAlign: 'left' }}>{itemText(it)}</td>
-                    <td style={{ fontSize: fs, padding: '2px 0 2px 90px', fontFamily: 'Arial,sans-serif' }}>{it.qty}EA</td>
-                  </tr>
-                ))}
-              </tbody></table>
+            <td style={td({ verticalAlign: 'middle', padding: '8px 14px' })}>
+              <OrderList items={listItems} scale={cfg.list} emph={cfg.emph} availW={490} availH={266} />
             </td>
-            <td style={td({ verticalAlign: 'top', textAlign: 'left', fontSize: 13, whiteSpace: 'pre-wrap', padding: 8 })}>{info.clientNote}</td>
+            <td style={td({ verticalAlign: 'top', textAlign: 'left', fontSize: 16, fontWeight: 700, whiteSpace: 'pre-wrap', padding: 8, lineHeight: 1.35 })}>{info.clientNote}</td>
           </tr>
         </tbody>
       </table>
@@ -956,6 +1032,8 @@ function App() {
   const [currentId, setCurrentId] = useState(null);
   const [view, setView] = useState('form');
   const [toast, setToast] = useState('');
+  const [pcfg, setPcfgRaw] = useState(() => { try { return { list: 1, note: 1, emph: true, noteAlign: 'center', ...JSON.parse(localStorage.getItem('lmcut9_printcfg') || '{}') }; } catch (e) { return { list: 1, note: 1, emph: true, noteAlign: 'center' }; } });
+  const setPcfg = p => setPcfgRaw(c => { const n = { ...c, ...p }; try { localStorage.setItem('lmcut9_printcfg', JSON.stringify(n)); } catch (e) {} return n; });
   const [syncUrl, setSyncUrlRaw] = useState(() => lsGet(SYNC_LS) || '');
   const [sync, setSync] = useState({ st: 'off', at: '', msg: '' });
   const pendingRef = useRef(new Set((() => { try { return JSON.parse(lsGet(PEND_LS) || '[]'); } catch (e) { return []; } })()));
@@ -1190,7 +1268,7 @@ function App() {
       <div className="app" style={{ background: C.bg, minHeight: '100vh', paddingBottom: 90, fontFamily: '"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif', color: C.ink }}>
         <div style={{ background: 'linear-gradient(135deg,#0ea5e9,#38bdf8)', color: 'white', padding: '14px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div>
-            <div style={{ fontSize: 17, fontWeight: 900, letterSpacing: '-0.5px' }}>레일 절단 · 작업 요청서 <span style={{ fontSize: 11, opacity: .85 }}>v9.6</span></div>
+            <div style={{ fontSize: 17, fontWeight: 900, letterSpacing: '-0.5px' }}>레일 절단 · 작업 요청서 <span style={{ fontSize: 11, opacity: .85 }}>v9.7</span></div>
             <div style={{ fontSize: 11, opacity: .9, marginTop: 2 }}>주문 붙여넣기 → 절단 계획 → PDF | 태광베어링</div>
           </div>
           <button onClick={resetAll} style={{ background: 'rgba(255,255,255,.2)', color: 'white', border: '1px solid rgba(255,255,255,.5)', borderRadius: 8, padding: '7px 12px', fontSize: 13, fontWeight: 700 }}>새 작업</button>
@@ -1391,9 +1469,28 @@ function App() {
                   <input type="checkbox" checked={attachPlan} onChange={e => setAttachPlan(e.target.checked)} /> 절단 계획서 첨부
                 </label>
               </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontSize: 12, color: C.sub, marginBottom: 8, padding: '8px 10px', background: '#f8fdff', border: `1px solid ${C.line}`, borderRadius: 8 }}>
+                {[['list', '발주내역 글자'], ['note', '발주비고 글자']].map(([k, t]) => (
+                  <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginRight: 6 }}>
+                    {t}
+                    <button onClick={() => setPcfg({ [k]: Math.max(0.6, Math.round((pcfg[k] - 0.1) * 10) / 10) })} style={{ width: 28, height: 26, border: `1px solid ${C.line}`, borderRadius: 6, background: 'white', fontWeight: 900, color: C.skyD }}>−</button>
+                    <b style={{ minWidth: 34, textAlign: 'center', color: C.ink }}>{Math.round(pcfg[k] * 100)}%</b>
+                    <button onClick={() => setPcfg({ [k]: Math.min(1.8, Math.round((pcfg[k] + 0.1) * 10) / 10) })} style={{ width: 28, height: 26, border: `1px solid ${C.line}`, borderRadius: 6, background: 'white', fontWeight: 900, color: C.skyD }}>+</button>
+                  </span>
+                ))}
+                <span style={{ display: 'inline-flex', gap: 2 }}>
+                  {[['left', '왼쪽'], ['center', '가운데']].map(([v, t]) => (
+                    <button key={v} onClick={() => setPcfg({ noteAlign: v })} style={{ border: `1px solid ${pcfg.noteAlign === v ? C.sky : C.line}`, background: pcfg.noteAlign === v ? C.skyL : 'white', color: pcfg.noteAlign === v ? C.skyD : C.sub, borderRadius: 6, padding: '4px 8px', fontSize: 12, fontWeight: 700 }}>비고 {t}</button>
+                  ))}
+                </span>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginLeft: 4 }}>
+                  <input type="checkbox" checked={pcfg.emph} onChange={e => setPcfg({ emph: e.target.checked })} /> 특이사항 강조 (블럭 개수·C0/C1·F·E)
+                </label>
+                {(pcfg.list !== 1 || pcfg.note !== 1) && <button onClick={() => setPcfg({ list: 1, note: 1 })} style={{ background: 'none', border: 'none', color: C.skyD, textDecoration: 'underline', fontSize: 12 }}>크기 초기화</button>}
+              </div>
               <button onClick={() => setShowPreview(v => !v)} style={{ background: 'none', border: 'none', color: C.skyD, fontSize: 12, marginBottom: 6 }}>{showPreview ? '미리보기 접기 ▲' : '미리보기 펼치기 ▼'}</button>
               {showPreview && <>
-                <Scaled><FormPage info={info} items={items} notes={notes} docNo={docNo} progress={curRec?.progress} /></Scaled>
+                <Scaled><FormPage info={info} items={items} notes={notes} docNo={docNo} progress={curRec?.progress} pcfg={pcfg} /></Scaled>
                 {attachPlan && plans.length > 0 && <Scaled h={1123}><PlanPage info={info} plans={plans} colorOf={colorOf} outItems={outItems} /></Scaled>}
               </>}
             </div>
@@ -1413,7 +1510,7 @@ function App() {
 
       {/* 인쇄·PDF용 원본 페이지 (화면 밖) */}
       <div id="pages" ref={pagesRef}>
-        {canOut && <FormPage info={info} items={items} notes={notes} docNo={docNo} progress={curRec?.progress} />}
+        {canOut && <FormPage info={info} items={items} notes={notes} docNo={docNo} progress={curRec?.progress} pcfg={pcfg} />}
         {canOut && attachPlan && plans.length > 0 && <PlanPage info={info} plans={plans} colorOf={colorOf} outItems={outItems} />}
       </div>
     </>
@@ -1423,7 +1520,8 @@ function App() {
 ReactDOM.createRoot(document.getElementById('root')).render(<App />);
 
   </script>
-  <!-- v9.6 (2026-12-15): 구글 시트(Apps Script) 공유 이력 동기화 -->
+  <!-- v9.7 (2026-12-17): 발주내역 특이사항 강조(블럭 개수·C0/C1·F·E), 발주비고 크게·가운데, 미리보기 글자 크기 조절 -->
+  <!-- v9.6 (2026-12-15): 구글 시트 공유 이력 -->
   <!-- v9.5 (2026-12-15): 이력 관리 -->
   <!-- v9.4 (2026-12-15): 좌우 G 다르면 확인필요 -->
   <!-- v9.3 (2026-12-15): 이미지 글자 인식 -->
