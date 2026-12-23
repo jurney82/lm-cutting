@@ -4,7 +4,7 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <meta name="theme-color" content="#0ea5e9"/>
-  <title>레일 절단 · 작업 요청서 v9.9</title>
+  <title>레일 절단 · 작업 요청서 v9.10</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
@@ -593,7 +593,7 @@ function shortNote(text, max = 150) {
     parts.forEach(p => { if (used + p.length + 2 <= max) { keep.push(p); used += p.length + 2; } else hidden++; });
     if (keep.length) out.push(m ? `${m[1]} ${keep.join(', ')}` : keep.join(', '));
   });
-  return out.join('\n') + (hidden ? `\n외 ${hidden}건 — 절단 계획서 참조` : '');
+  return out.join('\n') + (hidden ? `\n외 ${hidden}건 — 앱 절단 계획 참조` : '');
 }
 
 // ── 발주내역: 형번 특이사항 강조 + 칸에 맞게 자동 축소 ──
@@ -1380,7 +1380,7 @@ function App() {
       <div className="app" style={{ background: C.bg, minHeight: '100vh', paddingBottom: 90, fontFamily: '"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif', color: C.ink }}>
         <div style={{ background: 'linear-gradient(135deg,#0ea5e9,#38bdf8)', color: 'white', padding: '14px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div>
-            <div style={{ fontSize: 17, fontWeight: 900, letterSpacing: '-0.5px' }}>레일 절단 · 작업 요청서 <span style={{ fontSize: 11, opacity: .85 }}>v9.9</span></div>
+            <div style={{ fontSize: 17, fontWeight: 900, letterSpacing: '-0.5px' }}>레일 절단 · 작업 요청서 <span style={{ fontSize: 11, opacity: .85 }}>v9.10</span></div>
             <div style={{ fontSize: 11, opacity: .9, marginTop: 2 }}>주문 붙여넣기 → 절단 계획 → PDF | 태광베어링</div>
           </div>
           <button onClick={resetAll} style={{ background: 'rgba(255,255,255,.2)', color: 'white', border: '1px solid rgba(255,255,255,.5)', borderRadius: 8, padding: '7px 12px', fontSize: 13, fontWeight: 700 }}>새 작업</button>
@@ -1577,9 +1577,7 @@ function App() {
             <div style={card}>
               <div style={{ ...h2, marginBottom: 6 }}>
                 ⑤ 작업 요청서 미리보기
-                <label style={{ marginLeft: 'auto', fontSize: 12, fontWeight: 600, color: C.sub, display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <input type="checkbox" checked={attachPlan} onChange={e => setAttachPlan(e.target.checked)} /> 절단 계획서 첨부
-                </label>
+
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontSize: 12, color: C.sub, marginBottom: 8, padding: '8px 10px', background: '#f8fdff', border: `1px solid ${C.line}`, borderRadius: 8 }}>
                 {[['list', '발주내역 글자'], ['note', '발주비고 글자']].map(([k, t]) => (
@@ -1642,7 +1640,7 @@ function App() {
               <button onClick={() => setShowPreview(v => !v)} style={{ background: 'none', border: 'none', color: C.skyD, fontSize: 12, marginBottom: 6 }}>{showPreview ? '미리보기 접기 ▲' : '미리보기 펼치기 ▼'}</button>
               {showPreview && <>
                 {formPages().map((fp, i) => <Scaled key={i}>{fp}</Scaled>)}
-                {attachPlan && plans.length > 0 && <Scaled h={1123}><PlanPage info={info} plans={plans} colorOf={colorOf} outItems={outItems} /></Scaled>}
+
               </>}
             </div>
           )}
@@ -1661,7 +1659,7 @@ function App() {
       {/* 인쇄·PDF용 원본 페이지 (화면 밖) */}
       <div id="pages" ref={pagesRef}>
         {canOut && formPages()}
-        {canOut && attachPlan && plans.length > 0 && <PlanPage info={info} plans={plans} colorOf={colorOf} outItems={outItems} />}
+
       </div>
     </>
   );
@@ -1670,7 +1668,8 @@ function App() {
 ReactDOM.createRoot(document.getElementById('root')).render(<App />);
 
   </script>
-  <!-- v9.9.1 (2026-12-23): 인쇄 시 규격·수량 높이 맞춤(한 줄 구조), 레일 M 강조 제외 -->
+  <!-- v9.10 (2026-12-23): 절단 계획서는 출력하지 않고 화면 참고용으로만 -->
+  <!-- v9.9.1 (2026-12-23): 인쇄 시 규격·수량 높이 맞춤, 레일 M 강조 제외 -->
   <!-- v9.9 (2026-12-23): SRS 앞 블럭수·레일 기호 인식, 규격별 여러 장, 출력 내용 직접 수정 -->
   <!-- v9.8 (2026-12-17): 출력 시에만 이력 등록 -->
   <!-- v9.7 (2026-12-17): 발주내역 특이사항 강조 -->
