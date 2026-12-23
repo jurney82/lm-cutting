@@ -180,7 +180,7 @@ function railNotes(suf) {
   const out = [];
   let r = suf || '';
   if (r.includes('T')) { out.push('T 연결가공'); r = r.replace('T', ''); }
-  if (r.includes('M')) { out.push('레일 M(스테인리스)'); r = r.replace('M', ''); }
+  r = r.replace('M', ''); // M(스테인리스 레일)은 표시만, 설명 생략
   const acc = r.match(/SP|UP|H|P/);
   if (acc) { out.push(`정밀도 ${acc[0]}`); r = r.replace(acc[0], ''); }
   if (r) out.push(`레일 ${r} 기호`);
@@ -603,22 +603,28 @@ function OrderList({ items, scale, emph, availW, availH }) {
   const S = (n <= 3 ? 21 : n <= 6 ? 18 : n <= 10 ? 15 : 12) * (scale || 1);
   const ref = useRef(null);
   const [fit, setFit] = useState(1);
+  const [colW, setColW] = useState(0);
   useLayoutEffect(() => {
     const el = ref.current; if (!el) return;
+    // 규격 칸 폭 = 가장 긴 규격 (수량 열을 세로로 맞추기 위해)
+    let mw = 0; el.querySelectorAll('.mlin').forEach(x => { mw = Math.max(mw, x.offsetWidth); });
+    if (mw && Math.abs(mw - colW) > 0.5) { setColW(mw); return; }
     const w = el.scrollWidth, h = el.scrollHeight;
     if (!w || !h) return;
     const want = Math.max(0.35, Math.min(1, fit * Math.min(availW / w, availH / h)));
     if (want < fit - 0.01 || (fit < 1 && want > fit + 0.04)) setFit(want);
   });
   const z = S * fit;
+  // 규격·수량·설명을 한 줄(같은 칸) 안에 → 인쇄/PDF 어디서나 글자 기준선이 맞음
+  const lineS = { whiteSpace: 'nowrap', fontSize: z, lineHeight: 1.25, padding: `${z * 0.15}px 0 0`, textAlign: 'left' };
   return (
-    <table ref={ref} style={{ margin: '0 auto', borderCollapse: 'collapse', fontFamily: 'Arial,"Malgun Gothic",sans-serif' }}><tbody>
+    <div ref={ref} style={{ display: 'inline-block', textAlign: 'left', fontFamily: 'Arial,"Malgun Gothic",sans-serif' }}>
       {items.map((it, i) => {
         const gap = i > 0 && (it.spec?.key || '?') !== (items[i - 1].spec?.key || '?');
-        const gapRow = gap && <tr><td colSpan={3} style={{ height: z * 0.9 }} /></tr>;
+        const gapDiv = gap && <div style={{ height: z * 0.9 }} />;
         if (it.plain != null) return (
-          <React.Fragment key={i}>{gapRow}
-            <tr><td colSpan={3} style={{ textAlign: 'left', fontSize: z * 1.05, fontWeight: 800, whiteSpace: 'nowrap', padding: `${z * 0.15}px 0` }}>{it.plain}</td></tr>
+          <React.Fragment key={i}>{gapDiv}
+            <div style={{ ...lineS, fontSize: z * 1.05, fontWeight: 800 }}>{it.plain}</div>
           </React.Fragment>
         );
         const segs = splitModel(it.model);
@@ -626,26 +632,30 @@ function OrderList({ items, scale, emph, availW, availH }) {
         const inline = n > 6; // 줄이 많으면 설명을 같은 줄 끝에
         return (
           <React.Fragment key={i}>
-            {gapRow}
-            <tr>
-              <td style={{ textAlign: 'left', padding: `${z * 0.15}px 0 0`, whiteSpace: 'nowrap', verticalAlign: 'baseline' }}>
-                {segs.map((s, j) => {
-                  const k = emph ? EMPH[s.k] : 1;
-                  return <span key={j} style={{ fontSize: z * k, fontWeight: k > 1 ? 900 : 500, textDecoration: emph && s.k === 'ext' ? 'underline' : 'none' }}>{s.t}</span>;
-                })}
-                <span style={{ fontSize: z * (emph ? 1.05 : 1), fontWeight: emph ? 800 : 500 }}>
-                  +{fmt(it.len)}L{(it.railSuf || (it.T ? 'T' : '')) && <span style={{ fontSize: z * (emph ? 1.5 : 1), fontWeight: 900, textDecoration: emph ? 'underline' : 'none' }}>{it.railSuf || 'T'}</span>}(G:{it.fG != null ? fmt(it.fG) : '?'}/{it.bG != null ? fmt(it.bG) : '?'})
+            {gapDiv}
+            <div style={lineS}>
+              <span style={{ display: 'inline-block', minWidth: colW }}>
+                <span className="mlin" style={{ display: 'inline-block' }}>
+                  {segs.map((s, j) => {
+                    const k = emph ? EMPH[s.k] : 1;
+                    return <span key={j} style={{ fontSize: z * k, fontWeight: k > 1 ? 900 : 500, textDecoration: emph && s.k === 'ext' ? 'underline' : 'none' }}>{s.t}</span>;
+                  })}
+                  <span style={{ fontSize: z * (emph ? 1.05 : 1), fontWeight: emph ? 800 : 500 }}>
+                    +{fmt(it.len)}L{(it.railSuf || (it.T ? 'T' : '')).split('').map((ch, ci) => ch === 'M'
+                      ? <span key={ci}>{ch}</span>
+                      : <span key={ci} style={{ fontSize: z * (emph ? 1.5 : 1.05), fontWeight: emph ? 900 : 'inherit', textDecoration: emph ? 'underline' : 'none' }}>{ch}</span>)}(G:{it.fG != null ? fmt(it.fG) : '?'}/{it.bG != null ? fmt(it.bG) : '?'})
+                  </span>
                 </span>
-              </td>
-              <td style={{ paddingLeft: z * 2, whiteSpace: 'nowrap', fontSize: z * (emph ? 1.2 : 1), fontWeight: emph ? 900 : 500, verticalAlign: 'baseline' }}>{it.qty}EA</td>
-              {inline && <td style={{ paddingLeft: z, whiteSpace: 'nowrap', fontSize: z * 0.62, fontWeight: 700, verticalAlign: 'baseline' }}>{notes.length ? '◀ ' + notes.join(' · ') : ''}{it.memo ? '  ' + it.memo : ''}</td>}
-              {!inline && it.memo && <td style={{ paddingLeft: z, whiteSpace: 'nowrap', fontSize: z * 0.8, fontWeight: 800, verticalAlign: 'baseline' }}>{it.memo}</td>}
-            </tr>
-            {!inline && notes.length > 0 && <tr><td colSpan={2} style={{ textAlign: 'left', fontSize: z * 0.58, fontWeight: 700, paddingBottom: z * 0.25, whiteSpace: 'nowrap' }}>▲ {notes.join(' · ')}</td></tr>}
+              </span>
+              <span style={{ paddingLeft: z * 2, fontSize: z * (emph ? 1.2 : 1), fontWeight: emph ? 900 : 500 }}>{it.qty}EA</span>
+              {inline && notes.length > 0 && <span style={{ paddingLeft: z, fontSize: z * 0.62, fontWeight: 700 }}>◀ {notes.join(' · ')}</span>}
+              {it.memo && <span style={{ paddingLeft: z, fontSize: z * (inline ? 0.62 : 0.8), fontWeight: 800 }}>{it.memo}</span>}
+            </div>
+            {!inline && notes.length > 0 && <div style={{ ...lineS, fontSize: z * 0.58, fontWeight: 700, padding: `0 0 ${z * 0.25}px` }}>▲ {notes.join(' · ')}</div>}
           </React.Fragment>
         );
       })}
-    </tbody></table>
+    </div>
   );
 }
 
@@ -1660,7 +1670,8 @@ function App() {
 ReactDOM.createRoot(document.getElementById('root')).render(<App />);
 
   </script>
-  <!-- v9.9 (2026-12-23): SRS 앞 블럭수(2SRS…)·레일 기호(LM/LT/LP) 인식, 규격별 여러 장 나누기, 출력 내용 직접 수정, 조각 사이 토막은 버림 -->
+  <!-- v9.9.1 (2026-12-23): 인쇄 시 규격·수량 높이 맞춤(한 줄 구조), 레일 M 강조 제외 -->
+  <!-- v9.9 (2026-12-23): SRS 앞 블럭수·레일 기호 인식, 규격별 여러 장, 출력 내용 직접 수정 -->
   <!-- v9.8 (2026-12-17): 출력 시에만 이력 등록 -->
   <!-- v9.7 (2026-12-17): 발주내역 특이사항 강조 -->
   <!-- v9.6 (2026-12-15): 구글 시트 공유 이력 -->
