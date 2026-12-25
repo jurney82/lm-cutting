@@ -4,7 +4,7 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <meta name="theme-color" content="#0ea5e9"/>
-  <title>레일 절단 · 작업 요청서 v9.11</title>
+  <title>레일 절단 · 작업 요청서 v9.12</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
@@ -162,6 +162,9 @@ function splitModel(model) {
   if (lead) segs.push({ t: lead[1], k: 'count' });
   const sm = suf.match(SEAL_RE);
   let pre = sm ? suf.slice(0, sm.index) : suf, seal = sm ? sm[0] : '', post = sm ? suf.slice(sm.index + 2) : '';
+  // 씰 기호 없이 끝나는 C0·C1은 예압 (CKZC1, C2C1) — HSR25C1처럼 형상 바로 뒤 숫자는 블럭 개수
+  const np = !sm && pre.match(/^(.*(?:\d|[KQ]Z))(C[01])$/);
+  if (np) { pre = np[1]; post = np[2]; }
   const cm = pre.match(/^([A-Z]*?)(\d+)$/);   // 블럭형상 + 개수 (HSR25C3 → C, 3)
   if (cm && cm[2]) { segs.push({ t: head + cm[1], k: 'base' }); segs.push({ t: cm[2], k: 'count' }); }
   else segs.push({ t: head + pre, k: 'base' });
@@ -215,7 +218,10 @@ function parseOrderLine(raw) {
   if (!t) return null;
   const m = t.match(MODEL_RE);
   if (!m) return { raw: raw.trim(), kind: 'skip' };
-  const suffix = m[3] || '';
+  let suffix = m[3] || '';
+  // HSR A타입은 단종 → C타입으로 작업 (원문은 그대로 표시)
+  const aToC = m[1] === 'HSR' && /^A(?=\d|UU|SS|ZZ|DD|KK|LL|RR|GG|HH|JJ|TT|NN|PP|C[01]|$)/.test(suffix);
+  if (aToC) suffix = 'C' + suffix.slice(1);
   const spec = specInfo(m[1], m[2], m[1] === 'SRS' && suffix.startsWith('W'));
   // 형번 앞 숫자 = 레일 1개에 조립되는 블럭 수 (예: 2SRS9WMUU)
   const lead = (t.slice(0, m.index).match(/(\d{1,2})$/) || [])[1] || '';
@@ -236,7 +242,8 @@ function parseOrderLine(raw) {
   const rest2 = rest.slice(rest.indexOf(lm[0]) + lm[0].length);
 
   // G: 앞/뒤 (슬래시)
-  const gm = rest2.match(/G?\s*[:=]?\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/);
+  const gm = rest2.match(/G?\s*[:=]?\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/) ||
+             rest2.match(/^\s*\(\s*G?\s*[:=]?\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*\)/);   // (G20,20)
   let fG = null, bG = null, rest3 = rest2, gSingle = false, gFix = '';
   if (gm) {
     fG = Number(gm[1]); bG = Number(gm[2]);
@@ -246,20 +253,21 @@ function parseOrderLine(raw) {
     const gs = rest2.match(/^\s*(?:\(\s*[G6]|G)\s*[:=]?\s*(\d{1,3}(?:\.\d+)?)\s*\)?/);
     if (gs) { fG = bG = Number(gs[1]); gSingle = true; if (/^\s*\(\s*6/.test(gs[0])) gFix = gs[0].replace(/[()\s]/g, ''); rest3 = rest2.slice(gs[0].length); }
   }
-  // 수량
-  let qty = 1;
-  const qm = rest3.match(/(\d+)\s*(EA|개|PCS|본|EA\.)/) ||
-             rest3.match(/(?:EA|PCS|개|본)\s+(\d+)\s*$/) ||
+  // 수량 — 못 찾으면 1로 넣지 않고 오류로 알림
+  const qm = rest3.match(/(\d+)\s*(EA|SET|세트|개|PCS|본|EA\.)/) ||
+             rest3.match(/(?:EA|SET|PCS|개|본)\s+(\d+)(?=\s|$)/) ||
              rest3.match(/(?:^|\s)[X\*\-]\s*(\d+)/) ||
+             rest3.match(/^[)\s]*(\d{1,4})(?=\s|$)/) ||   // 표에서 복사: 규격 다음 칸이 수량 (뒤에 비고가 있어도)
              rest3.match(/(\d+)\s*$/);
-  if (qm) qty = Math.max(1, Number(qm[1]));
+  const qty = qm ? Number(qm[1]) : 0;
 
-  return { raw: raw.trim(), kind: 'item', model, spec, len, T, railSuf, fG, bG, gGiven: fG != null, gSingle, gFix, qty };
+  return { raw: raw.trim(), kind: 'item', model, spec, len, T, railSuf, fG, bG, gGiven: fG != null, gSingle, gFix, aToC, qty };
 }
 
 // 주문 항목 검증 → status: ok | warn | out(계획 제외) | err
 function checkItem(it) {
   if (it.error) return { ...it, status: 'err', msg: it.error };
+  if (!it.qty) return { ...it, status: 'err', msg: '수량을 찾지 못함 — 줄 끝에 8EA처럼 적어 주세요' };
   const sp = it.spec;
   const maxRaw = sp.isSRS ? Math.max(...RAW_SRS) : Math.max(...RAW_STD);
   let o = { ...it };
@@ -536,13 +544,14 @@ function CheckRow({ it, first, color, same }) {
         {!it.error && <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.15fr .7fr 1.25fr', gap: 4, marginTop: 5 }}>
           {cell('길이', `${fmt(it.len)}L${it.railSuf || ''}`)}
           {cell('G', it.fG != null ? `${fmt(it.fG)}/${fmt(it.bG)}` : '?')}
-          {cell('수량', it.qty)}
-          {cell('총 블럭', per ? `${per}×${it.qty} = ${per * it.qty}` : '레일만')}
+          {cell('수량', it.qty || <span style={{ color: '#dc2626' }}>?</span>)}
+          {cell('총 블럭', !per ? '레일만' : it.qty ? `${per}×${it.qty} = ${per * it.qty}` : `${per}×?`)}
         </div>}
         {notes.length > 0 && <div style={{ fontSize: 12.5, fontWeight: 700, color: '#92400e', marginTop: 3 }}>{notes.join(' · ')}</div>}
         {it.msg && <div style={{ fontSize: 12.5, color: fg, marginTop: 3 }}>{it.msg}</div>}
+        {it.aToC && <div style={{ fontSize: 12.5, fontWeight: 700, color: C.skyD, marginTop: 3 }}>A타입 단종 → C타입으로 작업</div>}
         {it.gFix && <div style={{ fontSize: 12.5, color: '#92400e', marginTop: 3 }}>원문 {it.gFix}을 G{it.gFix.slice(1).replace(/^[:=]/, '')}으로 읽음 — 확인</div>}
-        {same.length > 1 && <div style={{ fontSize: 12.5, color: C.sub, marginTop: 3 }}>같은 규격 {same.length}줄 · 합계 {same.reduce((a, x) => a + x.qty, 0)}EA</div>}
+        {same.length > 1 && <div style={{ fontSize: 12.5, color: C.sub, marginTop: 3 }}>같은 규격 {same.length}줄 · 합계 {same.reduce((a, x) => a + (x.qty || 0), 0)}EA</div>}
       </div>
     </div>
   );
@@ -690,7 +699,7 @@ function OrderList({ items, scale, emph, availW, availH }) {
                   </span>
                 </span>
               </span>
-              <span style={{ paddingLeft: z * 2, fontSize: z * (emph ? 1.2 : 1), fontWeight: emph ? 900 : 500 }}>{it.qty}EA</span>
+              <span style={{ paddingLeft: z * 2, fontSize: z * (emph ? 1.2 : 1), fontWeight: emph ? 900 : 500 }}>{it.qty || '?'}EA</span>
               {inline && notes.length > 0 && <span style={{ paddingLeft: z, fontSize: z * 0.62, fontWeight: 700 }}>◀ {notes.join(' · ')}</span>}
               {it.memo && <span style={{ paddingLeft: z, fontSize: z * (inline ? 0.62 : 0.8), fontWeight: 800 }}>{it.memo}</span>}
             </div>
@@ -928,9 +937,160 @@ function prepCanvas(im, binarize) {
   ctx.putImageData(d, 0, 0);
   return cv;
 }
+// 표 칸 찾기: 가로·세로 괘선으로 행과 칸을 나눔 (괘선이 없으면 빈 배열)
+function findGrid(im) {
+  const W = im.naturalWidth, H = im.naturalHeight;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, W, H); cx.drawImage(im, 0, 0);
+  const d = cx.getImageData(0, 0, W, H).data;
+  const g = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) g[i] = (d[i * 4] * 299 + d[i * 4 + 1] * 587 + d[i * 4 + 2] * 114) / 1000 | 0;
+  const dark = (x, y) => g[y * W + x] < 150;
+  const ys = [];
+  for (let y = 0; y < H; y++) {
+    let run = 0, mx = 0;
+    for (let x = 0; x < W; x++) { run = dark(x, y) ? run + 1 : 0; if (run > mx) mx = run; }
+    if (mx >= W * 0.35) ys.push(y);
+  }
+  const bands = v => { const o = []; v.forEach(k => { const l = o[o.length - 1]; if (l && k - l[1] <= 1) l[1] = k; else o.push([k, k]); }); return o; };
+  const hb = bands(ys), rows = [];
+  if (hb.length && hb[0][0] > 9) hb.unshift([-1, -1]);
+  for (let i = 0; i < hb.length; i++) {
+    const y0 = hb[i][1] + 1, y1 = (i + 1 < hb.length ? hb[i + 1][0] : H) - 1, h = y1 - y0 + 1;
+    if (h < 9 || h > 150) continue;
+    const xs = [];
+    for (let x = 0; x < W; x++) { let n = 0; for (let y = y0; y <= y1; y++) if (dark(x, y)) n++; if (n >= h * 0.95) xs.push(x); }
+    const vb = bands(xs); if (!vb.length) continue;
+    const edge = [[-1, -1], ...vb, [W, W]], cells = [];
+    for (let j = 0; j + 1 < edge.length; j++) { const x0 = edge[j][1] + 1, x1 = edge[j + 1][0] - 1; if (x1 - x0 >= 12) cells.push([x0, x1]); }
+    rows.push({ y0, y1, cells });
+  }
+  return { rows, g, W };
+}
+// 칸 하나를 크게 잘라 냄 (여백 추가, 배경색은 흰색으로)
+function cellCanvas(im, x0, y0, x1, y1, px, smooth, ink) {
+  const w = x1 - x0 + 1, h = y1 - y0 + 1, s = Math.max(1.5, Math.min(8, (px || 90) / h)), pad = 24;
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(w * s) + pad * 2; cv.height = Math.round(h * s) + pad * 2;
+  const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+  cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = smooth || 'high'; cx.drawImage(im, x0, y0, w, h, pad, pad, w * s, h * s);
+  const d = cx.getImageData(0, 0, cv.width, cv.height), p = d.data; let bgv = 0; const hist = new Array(256).fill(0);
+  for (let y = pad; y < cv.height - pad; y++) for (let x = pad; x < cv.width - pad; x++) { const i = (y * cv.width + x) * 4; hist[(p[i] * 299 + p[i + 1] * 587 + p[i + 2] * 114) / 1000 | 0]++; }
+  hist.forEach((n, v) => { if (n > hist[bgv]) bgv = v; });
+  const lo = Math.min(ink || 0, 140), hi = Math.max(lo + 60, bgv);
+  for (let i = 0; i < p.length; i += 4) { const v = Math.max(0, Math.min(255, ((p[i] * 299 + p[i + 1] * 587 + p[i + 2] * 114) / 1000 - lo) * 255 / (hi - lo))); p[i] = p[i + 1] = p[i + 2] = v; }
+  cx.putImageData(d, 0, 0);
+  return cv;
+}
+// 형번 칸 보정: 자주 틀리는 SRS9 표기와 띄어쓰기
+function cellFix(t) {
+  return ocrFix(t).replace(/^([0-9]{1,2})[S5]R[S5]/, '$1SRS').replace(/^([Z])SRS/, '2SRS').replace(/^2[S5]?R[S5](?=[0-9OSG])/, '2SRS')
+    .replace(/(SRS)\s*[OSG0](?=W?[MN])/, '$1' + '9')
+    .replace(/(\d)[U0O]{2}(?=[+\-C])/, '$1UU').replace(/([A-Z]\d?)S5S?(?=[+\-C])/, '$1SS').replace(/(\d)\s+(?=\d+L)/g, '$1').replace(/(HSR|SSR|SHS|SRS|SR)\s+(?=\d)/, '$1').replace(/\s*\+\s*/g, '+').trim();
+}
+// 여러 번 읽은 결과 중 고르기: 규격으로 풀리는 것 + 피치가 맞는 것 + 많이 일치한 것
+const FORM_RE = /^\d{0,2}(HSR|SSR|SHS|SRS|SR)\d{1,2}[A-Z]{0,3}\d{0,2}(K?ZC?|K?ZUU|K?ZSS|QZ[A-Z]*|UU|SS|ZZ|DD|KK|HH)*(C[01])?[A-Z]{0,2}[+-]\d{2,4}L[A-Z]{0,3}\s*(\(\s*G?\s*[:=]?\s*\d+(\.\d+)?(\s*[,\/]\s*\d+(\.\d+)?)?\s*\))?$/;
+function lineScore(t) {
+  const p = parseOrderLine(t + ' - 1EA');
+  if (!p || p.kind !== 'item' || p.error) return 0;
+  const c = checkItem(p);
+  // G 표기 흔적이 있는데 괄호·숫자로 못 풀면 감점
+  const lostG = /[(G]\s*[=:]?\s*\d|\)$/.test(t.replace(MODEL_RE, '').replace(/^.*?L/, '')) && !p.gGiven;
+  return (FORM_RE.test(t) ? 3 : 0) + (c.status === 'err' ? -2 : c.status === 'warn' ? 0 : 1) - (lostG ? 2 : 0) + 1;
+}
+function voteSpec(list) {
+  // 소수점이 흐려 G7.5를 75로 읽은 경우: 피치가 안 맞고 7.5로는 맞을 때만 고침 (확실하지 않음으로 표시)
+  const dotFix = t => {
+    const f = t.replace(/(G\s*[=:]?\s*)(\d{1,2})[\s.]*5\)/, '$1$2.5)');
+    if (f === t) return t;
+    const st = x => { const q = parseOrderLine(x + ' - 1EA'); return q && q.kind === 'item' && !q.error ? checkItem(q).status : 'err'; };
+    return st(t.replace(/\s+/g, '')) !== 'ok' && st(f) === 'ok' ? f : t;
+  };
+  let dotted = false;
+  const m = {};
+  list.map(t => { const f = dotFix(t); if (f !== t && !/[\s.]5\)/.test(t)) dotted = true; return f; }).forEach(t => { const k = t.replace(/\s+/g, ''); (m[k] = m[k] || { t: k, n: 0 }).n++; });
+  const a = Object.values(m).map(o => ({ ...o, s: MODEL_RE.test(o.t) ? lineScore(o.t) : 0 })).sort((x, y) => (y.s - x.s) || (y.n - x.n));
+  const best = a[0]; if (!best) return { t: '', sure: false };
+  const same = a.filter(o => o.s === best.s);
+  return { t: best.t, sure: !(dotted && /\.5\)/.test(best.t)) && best.n >= 2 && best.s >= 4 && !same.slice(1).some(o => o.n >= best.n), all: a };
+}
+const SPEC_CELL = /[A-Z]{2,}\s?\d/;
+async function ocrGrid(im, w) {
+  const { rows, g, W } = findGrid(im);
+  if (rows.length < 1) return null;
+  const ink = (r, c) => { let mn = 255, mx = 0; for (let y = r.y0 + 1; y < r.y1; y++) for (let x = c[0] + 1; x < c[1]; x++) { const v = g[y * W + x]; if (v < mn) mn = v; if (v > mx) mx = v; } return mx - mn > 60; };
+  // 칸 안에서 글자가 있는 부분만 (배경색 기준)
+  const tight = (r, c) => {
+    const X0 = c[0] + 1, X1 = c[1] - 1, h = {}; let bg = 255, n = 0;
+    for (let y = r.y0 + 1; y < r.y1; y++) for (let x = X0; x <= X1; x++) { const v = g[y * W + x] >> 3; h[v] = (h[v] || 0) + 1; if (h[v] > n) { n = h[v]; bg = v << 3; } }
+    let a = 1e9, b = -1, t = 1e9, u = -1, mn = 255;
+    for (let y = r.y0 + 1; y < r.y1; y++) for (let x = X0 + 1; x < X1; x++) { const v = g[y * W + x]; if (v < bg - 55) { if (x < a) a = x; if (x > b) b = x; if (y < t) t = y; if (y > u) u = y; if (v < mn) mn = v; } }
+    if (b < 0) return [X0, r.y0, X1, r.y1, 0];
+    const p = Math.max(2, Math.round((u - t + 1) * 0.25));
+    return [Math.max(X0, a - p), Math.max(r.y0, t - p), Math.min(X1, b + p), Math.min(r.y1, u + p), mn];
+  };
+  const read = async (r, c, digits, px, sm, psm, crop) => {
+    const [a, t, b, u, mn] = crop ? tight(r, c) : [c[0] + 1, r.y0, c[1] - 1, r.y1, 0];
+    await w.setParameters({ tessedit_pageseg_mode: psm || '7', preserve_interword_spaces: '1', tessedit_char_whitelist: digits ? '0123456789' : '' });
+    return (await w.recognize(cellCanvas(im, a, t, b, u, px, sm, mn))).data.text.trim();
+  };
+  try {
+    // 규격 칸 찾기: 넓은 칸부터 읽어 형번이 나오는 칸을 기억
+    let col = null; const got = [], cand = [];
+    for (const r of rows) for (const c of r.cells) if (c[1] - c[0] > 60 && ink(r, c)) cand.push([r, c]);
+    for (const [r, c] of cand) {
+      if (got.some(o => o.r === r)) continue;
+      if (col && Math.abs(c[0] - col[0]) > 6) continue;
+      const t = cellFix(await read(r, c)); const hit = MODEL_RE.test(t) && /\d{2,}/.test(t);
+      if (hit) col = col || c;
+      if (hit || (col && SPEC_CELL.test(t))) got.push({ r, c, t });
+    }
+    if (!col) return null;
+    // 규격 칸보다 위쪽 행도 다시 확인 (부시류가 먼저 나오는 표)
+    for (const r of rows) { if (got.some(o => o.r === r)) continue; const c = r.cells.find(c => Math.abs(c[0] - col[0]) <= 6); if (c && ink(r, c)) got.push({ r, c, t: cellFix(await read(r, c)) }); }
+    got.sort((a, b) => a.r.y0 - b.r.y0);
+    for (let i = 0; i < got.length; i++) {
+      const o = got[i]; ocrProgress({ status: 'recognizing text', progress: (i + 1) / got.length });
+      if (!MODEL_RE.test(o.t)) continue;
+      const list = [o.t];
+      for (const [px, sm] of [[60, 'high'], [75, 'low'], [110, 'low'], [130, 'high'], [48, 'low']]) list.push(cellFix(await read(o.r, o.c, false, px, sm)));
+      const v = voteSpec(list); o.t = v.t; o.sure = v.sure; o.all = v.all;
+    }
+    // 수량 칸: 규격 오른쪽에서 숫자만 나오는 첫 칸
+    let qcol = null; const probe = got.filter(o => MODEL_RE.test(o.t));
+    const num = async (r, c) => {
+      const m = {}, add = n => { if (/^\d{1,4}$/.test(n) && Number(n) > 0) m[Number(n)] = (m[Number(n)] || 0) + 1; };
+      const plain = await read(r, c, false, 90, 'high', '7', true);
+      if (/[A-Z]{2,}/i.test(plain)) return '';
+      add(plain);
+      for (const [px, sm] of [[90, 'high'], [60, 'high'], [75, 'low'], [120, 'low']]) {
+        for (const crop of [true, false]) { add(await read(r, c, true, px, sm, '7', crop)); add(await read(r, c, false, px + 8, sm, '7', crop)); }
+      }
+      if (!Object.keys(m).length) for (const [px, sm] of [[60, 'high'], [90, 'low'], [120, 'high']]) add(await read(r, c, true, px, sm, '10', true));
+      const e = Object.entries(m).sort((x, y) => y[1] - x[1]);
+      if (window.__ocrDebug) (window.__q = window.__q || []).push(JSON.stringify(m));
+      num.n = e.length ? e[0][1] : 0;
+      num.sure = e.length > 0 && e[0][1] >= 5 && !(e[1] && e[1][1] * 2.2 > e[0][1]);
+      if (!e.length || (e[1] && e[1][1] * 1.3 > e[0][1])) return '';   // 갈리면 비워 두고 확인하게 함
+      return e[0][0];
+    };
+    for (const c of probe[0].r.cells.filter(c => c[0] > col[1])) {
+      let ok = 0, n = 0;
+      for (const o of probe.slice(0, 3)) { const cc = o.r.cells.find(x => Math.abs(x[0] - c[0]) <= 6); if (!cc || !ink(o.r, cc)) { n++; continue; } n++; if (await num(o.r, cc)) ok++; }
+      if (ok && ok >= n / 2) { qcol = c; break; }
+    }
+    for (const o of got) { const cc = qcol && o.r.cells.find(x => Math.abs(x[0] - qcol[0]) <= 6); num.sure = false; num.n = 0; o.q = cc && ink(o.r, cc) ? await num(o.r, cc) : ''; o.qs = num.sure; o.qn = num.n; }
+    const items = got.filter(o => MODEL_RE.test(o.t));
+    const rowsIn = got.filter(o => (o.q && o.qn >= 8 && /[A-Z]{2,}/.test(o.t)) || MODEL_RE.test(o.t) || SPEC_CELL.test(o.t));   // 머리글 제외
+    if (window.__ocrDebug) window.__ocrDebug(got.map(o => [o.t, o.q, o.sure, JSON.stringify(o.all)]));
+    return { unsure: items.map((o, i) => (!o.sure || !o.q || !o.qs) ? i + 1 : 0).filter(Boolean), lines: items.map(o => o.t + (o.q ? ` - ${o.q}EA` : '')), total: rowsIn.length, skipRows: rowsIn.map((o, i) => MODEL_RE.test(o.t) ? 0 : i + 1).filter(Boolean), text: got.map(o => o.t + ' | ' + o.q).join('\n') };
+  } finally { await w.setParameters({ tessedit_char_whitelist: '' }); }
+}
 async function ocrImage(file) {
   const { im, url } = await fileToImg(file);
   const w = await getWorker();
+  const grid = await ocrGrid(im, w);
+  if (grid && grid.lines.length) return { url, ...grid };
   const run = async (cv, psm) => {
     await w.setParameters({ tessedit_pageseg_mode: psm, preserve_interword_spaces: '1' });
     const { data } = await w.recognize(cv);
@@ -1228,7 +1388,7 @@ function App() {
   }, [plans]);
 
   // 출력용: 직접 수정한 줄 반영 (원래 주문 줄이 바뀌면 수정본은 무시)
-  const defLine = it => `${itemText(it)} ${it.qty}EA`;
+  const defLine = it => `${itemText(it)} ${it.qty || '?'}EA`;
   const dispItems = realItems.map(it => {
     const o = ov.lines[it.line];
     if (!o || o.raw !== it.raw) return it;
@@ -1333,7 +1493,7 @@ function App() {
     if (!realItems.length) { if (!silent) alert('주문 내용이 없습니다.'); return null; }
     const now = new Date().toLocaleString('ko-KR', { hour12: false });
     const lines = realItems.map(it => ({ model: it.model, len: it.len, T: it.T, fG: it.fG, bG: it.bG, qty: it.qty, spec: it.spec.key, status: it.status }));
-    const sum = `${realItems.length}종 ${realItems.reduce((s, i) => s + i.qty, 0)}EA`;
+    const sum = `${realItems.length}종 ${realItems.reduce((s, i) => s + (i.qty || 0), 0)}EA`;
     const remain = plans.flatMap(p => p.remainders.map(r => ({ label: r.label, len: r.len, bad: r.bad })));
     const used = plans.flatMap(p => p.stockUsed);
     const raw = plans.map(p => ({ spec: p.spec.key, rawCount: p.rawCount }));
@@ -1397,9 +1557,14 @@ function App() {
     setOcr({ busy: true, pct: 0, msg: '인식 엔진 준비 중… (처음 한 번만 몇 초 걸림)', thumbs: [], text: '' });
     ocrProgress = m => { if (m.status === 'recognizing text') setOcr(o => o && { ...o, pct: Math.round(m.progress * 100), msg: '글자 읽는 중…' }); };
     try {
-      const thumbs = [], all = [], raws = [];
-      for (const f of imgs) { const r = await ocrImage(f); thumbs.push(r.url); all.push(...r.lines); raws.push(r.text); }
-      setOcr({ busy: false, thumbs, text: all.join('\n'), empty: all.length === 0, raw: raws.join('\n---\n') });
+      const thumbs = [], all = [], raws = [], info = [], uns = [];
+      for (const f of imgs) {
+        const r = await ocrImage(f); thumbs.push(r.url);
+        (r.unsure || r.lines.map((_, i) => i + 1)).forEach(i => uns.push(all.length + i));
+        if (r.total) info.push(`표 ${r.total}줄 중 절단 품목 ${r.lines.length}줄` + (r.skipRows.length ? ` (제외 ${r.skipRows.length}줄: ${r.skipRows.join('·')}번째)` : ''));
+        all.push(...r.lines); raws.push(r.text);
+      }
+      setOcr({ busy: false, thumbs, text: all.join('\n'), empty: all.length === 0, info, uns, raw: raws.join('\n---\n') });
     } catch (e) { setOcr({ busy: false, thumbs: [], text: '', error: e.message }); }
   };
   const addOcr = () => {
@@ -1423,7 +1588,7 @@ function App() {
       <div className="app" style={{ background: C.bg, minHeight: '100vh', paddingBottom: 90, fontFamily: '"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif', color: C.ink }}>
         <div style={{ background: 'linear-gradient(135deg,#0ea5e9,#38bdf8)', color: 'white', padding: '14px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div>
-            <div style={{ fontSize: 17, fontWeight: 900, letterSpacing: '-0.5px' }}>레일 절단 · 작업 요청서 <span style={{ fontSize: 11, opacity: .85 }}>v9.11</span></div>
+            <div style={{ fontSize: 17, fontWeight: 900, letterSpacing: '-0.5px' }}>레일 절단 · 작업 요청서 <span style={{ fontSize: 11, opacity: .85 }}>v9.12</span></div>
             <div style={{ fontSize: 11, opacity: .9, marginTop: 2 }}>주문 붙여넣기 → 절단 계획 → PDF | 태광베어링</div>
           </div>
           <button onClick={resetAll} style={{ background: 'rgba(255,255,255,.2)', color: 'white', border: '1px solid rgba(255,255,255,.5)', borderRadius: 8, padding: '7px 12px', fontSize: 13, fontWeight: 700 }}>새 작업</button>
@@ -1480,6 +1645,8 @@ function App() {
                     <div style={{ fontSize: 13, fontWeight: 800, color: ocr.empty ? '#b45309' : C.skyD, marginBottom: 6 }}>
                       {ocr.empty ? '규격을 찾지 못했습니다 — 이미지가 흐리거나 손글씨면 직접 입력해 주세요' : `이미지에서 ${ocr.text.split('\n').length}줄 읽음 — 이미지와 대조해 고친 뒤 추가하세요`}
                     </div>
+                    {!ocr.empty && ocr.info?.length > 0 && <div style={{ fontSize: 12.5, color: C.ink, marginBottom: 4 }}>{ocr.info.map((x, i) => <div key={i}>{ocr.info.length > 1 ? `${i + 1}번 이미지: ` : ''}{x}</div>)}</div>}
+                    {!ocr.empty && ocr.uns?.length > 0 && <div style={{ fontSize: 12.5, fontWeight: 700, color: '#b45309', marginBottom: 6 }}>⚠ 아래 {ocr.uns.join('·')}번째 줄은 확실하지 않음 — 이미지와 꼭 대조</div>}
                     {ocr.thumbs.length > 0 && <div style={{ display: 'flex', gap: 6, overflowX: 'auto', marginBottom: 6 }}>
                       {ocr.thumbs.map((u, i) => <a key={i} href={u} target="_blank" rel="noreferrer"><img src={u} style={{ maxHeight: 120, maxWidth: '100%', border: `1px solid ${C.line}`, borderRadius: 4 }} /></a>)}
                     </div>}
@@ -1697,6 +1864,7 @@ function App() {
 ReactDOM.createRoot(document.getElementById('root')).render(<App />);
 
   </script>
+  <!-- v9.12 (2026-12-26): 이미지 표를 칸별로 읽어 수량 연결, 수량 없으면 오류 표시, HSR A타입 → C타입 -->
   <!-- v9.11 (2026-12-26): 주문 확인 목록에 원문과 길이·G·수량·총 블럭을 나란히 표시 -->
   <!-- v9.10 (2026-12-23): 절단 계획서는 출력하지 않고 화면 참고용으로만 -->
   <!-- v9.9.1 (2026-12-23): 인쇄 시 규격·수량 높이 맞춤, 레일 M 강조 제외 -->
