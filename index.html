@@ -4,7 +4,7 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <meta name="theme-color" content="#0ea5e9"/>
-  <title>레일 절단 · 작업 요청서 v9.12</title>
+  <title>레일 절단 · 작업 요청서 v9.13</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
@@ -76,6 +76,14 @@ const STD_G = {
   SR:  { 15:20, 20:20, 25:20, 30:20, 35:20 },
   SHS: { 15:20, 20:20, 25:20, 30:20, 35:20, 45:22.5, 55:30 },
   SRS: { 9:7.5, 12:10, 15:15, 20:20, 25:20, '9W':10, '12W':15, '15W':15 },
+};
+// 카탈로그에 있는 사이즈 (THK 카탈로그 앱 형번표 기준) — 없으면 형번 오타로 봄
+const SIZES = {
+  HSR: [8, 10, 12, 15, 20, 25, 30, 35, 45, 55, 65, 85],
+  SR:  [15, 20, 25, 30, 35, 45, 55, 70, 85],
+  SSR: [15, 20, 25, 30, 35],
+  SHS: [15, 20, 25, 30, 35, 45, 55, 65],
+  SRS: [5, 7, 9, 12, 15, 20, 25],
 };
 const MIN_END_G = 5; // 끝단 G 최소
 const RAW_STD = [3000, 4000];          // HSR·SR·SHS 원장
@@ -226,6 +234,7 @@ function parseOrderLine(raw) {
   // 형번 앞 숫자 = 레일 1개에 조립되는 블럭 수 (예: 2SRS9WMUU)
   const lead = (t.slice(0, m.index).match(/(\d{1,2})$/) || [])[1] || '';
   const model = lead + m[1] + m[2] + suffix;
+  const badSize = !SIZES[m[1]].includes(Number(m[2])) ? `없는 규격 ${m[1]}${m[2]} — 형번 확인 (${m[1]} 사이즈: ${SIZES[m[1]].join('·')})` : '';
   const rest = t.slice(m.index + m[0].length);
 
   // 길이: 숫자+L/MM 우선, 없으면 50 이상 첫 숫자
@@ -237,7 +246,10 @@ function parseOrderLine(raw) {
   }
   if (!lm) return { raw: raw.trim(), kind: 'item', model, spec, error: '길이를 찾지 못함' };
   const len = Number(lm[1]);
-  const railSuf = lm[2] === 'L' ? (lm[3] || '') : '';
+  let railSuf = lm[2] === 'L' ? (lm[3] || '') : '';
+  // 정밀도 H급은 쓰지 않기로 협의됨(모든 거래처) → 빼고 작업 (원문은 그대로 표시)
+  const hDrop = railSuf.includes('H');
+  if (hDrop) railSuf = railSuf.replace('H', '');
   const T = railSuf.includes('T');
   const rest2 = rest.slice(rest.indexOf(lm[0]) + lm[0].length);
 
@@ -261,12 +273,13 @@ function parseOrderLine(raw) {
              rest3.match(/(\d+)\s*$/);
   const qty = qm ? Number(qm[1]) : 0;
 
-  return { raw: raw.trim(), kind: 'item', model, spec, len, T, railSuf, fG, bG, gGiven: fG != null, gSingle, gFix, aToC, qty };
+  return { raw: raw.trim(), kind: 'item', model, spec, len, T, railSuf, fG, bG, gGiven: fG != null, gSingle, gFix, aToC, hDrop, badSize, qty };
 }
 
 // 주문 항목 검증 → status: ok | warn | out(계획 제외) | err
 function checkItem(it) {
   if (it.error) return { ...it, status: 'err', msg: it.error };
+  if (it.badSize) return { ...it, status: 'err', msg: it.badSize };
   if (!it.qty) return { ...it, status: 'err', msg: '수량을 찾지 못함 — 줄 끝에 8EA처럼 적어 주세요' };
   const sp = it.spec;
   const maxRaw = sp.isSRS ? Math.max(...RAW_SRS) : Math.max(...RAW_STD);
@@ -550,6 +563,7 @@ function CheckRow({ it, first, color, same }) {
         {notes.length > 0 && <div style={{ fontSize: 12.5, fontWeight: 700, color: '#92400e', marginTop: 3 }}>{notes.join(' · ')}</div>}
         {it.msg && <div style={{ fontSize: 12.5, color: fg, marginTop: 3 }}>{it.msg}</div>}
         {it.aToC && <div style={{ fontSize: 12.5, fontWeight: 700, color: C.skyD, marginTop: 3 }}>A타입 단종 → C타입으로 작업</div>}
+        {it.hDrop && <div style={{ fontSize: 12.5, fontWeight: 700, color: C.skyD, marginTop: 3 }}>H급 안 씀 → H 빼고 작업</div>}
         {it.gFix && <div style={{ fontSize: 12.5, color: '#92400e', marginTop: 3 }}>원문 {it.gFix}을 G{it.gFix.slice(1).replace(/^[:=]/, '')}으로 읽음 — 확인</div>}
         {same.length > 1 && <div style={{ fontSize: 12.5, color: C.sub, marginTop: 3 }}>같은 규격 {same.length}줄 · 합계 {same.reduce((a, x) => a + (x.qty || 0), 0)}EA</div>}
       </div>
@@ -1588,7 +1602,7 @@ function App() {
       <div className="app" style={{ background: C.bg, minHeight: '100vh', paddingBottom: 90, fontFamily: '"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif', color: C.ink }}>
         <div style={{ background: 'linear-gradient(135deg,#0ea5e9,#38bdf8)', color: 'white', padding: '14px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div>
-            <div style={{ fontSize: 17, fontWeight: 900, letterSpacing: '-0.5px' }}>레일 절단 · 작업 요청서 <span style={{ fontSize: 11, opacity: .85 }}>v9.12</span></div>
+            <div style={{ fontSize: 17, fontWeight: 900, letterSpacing: '-0.5px' }}>레일 절단 · 작업 요청서 <span style={{ fontSize: 11, opacity: .85 }}>v9.13</span></div>
             <div style={{ fontSize: 11, opacity: .9, marginTop: 2 }}>주문 붙여넣기 → 절단 계획 → PDF | 태광베어링</div>
           </div>
           <button onClick={resetAll} style={{ background: 'rgba(255,255,255,.2)', color: 'white', border: '1px solid rgba(255,255,255,.5)', borderRadius: 8, padding: '7px 12px', fontSize: 13, fontWeight: 700 }}>새 작업</button>
@@ -1864,6 +1878,7 @@ function App() {
 ReactDOM.createRoot(document.getElementById('root')).render(<App />);
 
   </script>
+  <!-- v9.13 (2026-12-26): 없는 사이즈는 오류, 정밀도 H급 제외 -->
   <!-- v9.12 (2026-12-26): 이미지 표를 칸별로 읽어 수량 연결, 수량 없으면 오류 표시, HSR A타입 → C타입 -->
   <!-- v9.11 (2026-12-26): 주문 확인 목록에 원문과 길이·G·수량·총 블럭을 나란히 표시 -->
   <!-- v9.10 (2026-12-23): 절단 계획서는 출력하지 않고 화면 참고용으로만 -->
