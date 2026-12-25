@@ -4,7 +4,7 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <meta name="theme-color" content="#0ea5e9"/>
-  <title>레일 절단 · 작업 요청서 v9.10</title>
+  <title>레일 절단 · 작업 요청서 v9.11</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
@@ -175,6 +175,14 @@ function splitModel(model) {
   if (post) segs.push({ t: post, k: 'ext' });
   return segs;
 }
+// 레일 1개당 블럭 수: 숫자 표기가 없으면 1개, 블럭 기호가 없는 레일 단품(HSR25, SRS12W)은 0
+function blockPerRail(model) {
+  const c = splitModel(model).find(s => s.k === 'count');
+  if (c) return Number(c.t);
+  const m = String(model || '').match(MODEL_RE);
+  const suf = (m && m[3]) || '';
+  return !suf || (m[1] === 'SRS' && suf === 'W') ? 0 : 1;
+}
 // 실수 방지용 설명 (블럭 3개 · 예압 C1 · 레이던트 · 특주 · 레일 M)
 function railNotes(suf) {
   const out = [];
@@ -229,14 +237,14 @@ function parseOrderLine(raw) {
 
   // G: 앞/뒤 (슬래시)
   const gm = rest2.match(/G?\s*[:=]?\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/);
-  let fG = null, bG = null, rest3 = rest2, gSingle = false;
+  let fG = null, bG = null, rest3 = rest2, gSingle = false, gFix = '';
   if (gm) {
     fG = Number(gm[1]); bG = Number(gm[2]);
     rest3 = rest2.slice(rest2.indexOf(gm[0]) + gm[0].length);
   } else {
     // G 하나만: (G20), G:20, G=20 — 길이 바로 뒤에서만 (이미지 인식 시 G→6 오인 허용)
     const gs = rest2.match(/^\s*(?:\(\s*[G6]|G)\s*[:=]?\s*(\d{1,3}(?:\.\d+)?)\s*\)?/);
-    if (gs) { fG = bG = Number(gs[1]); gSingle = true; rest3 = rest2.slice(gs[0].length); }
+    if (gs) { fG = bG = Number(gs[1]); gSingle = true; if (/^\s*\(\s*6/.test(gs[0])) gFix = gs[0].replace(/[()\s]/g, ''); rest3 = rest2.slice(gs[0].length); }
   }
   // 수량
   let qty = 1;
@@ -246,7 +254,7 @@ function parseOrderLine(raw) {
              rest3.match(/(\d+)\s*$/);
   if (qm) qty = Math.max(1, Number(qm[1]));
 
-  return { raw: raw.trim(), kind: 'item', model, spec, len, T, railSuf, fG, bG, gGiven: fG != null, gSingle, qty };
+  return { raw: raw.trim(), kind: 'item', model, spec, len, T, railSuf, fG, bG, gGiven: fG != null, gSingle, gFix, qty };
 }
 
 // 주문 항목 검증 → status: ok | warn | out(계획 제외) | err
@@ -447,7 +455,7 @@ function rawCountText(rc) {
   return Object.entries(rc).map(([L, c]) => `원장 ${L}L×${c}`).join(', ');
 }
 
-if (typeof module !== 'undefined') module.exports = { railNotes, splitModel, modelNotes, ocrFix, ocrModelLines, recG, parseOrderLine, checkItem, parseStockLine, buildPlan, planSpec, specInfo, symG, rawG, fmt, badLimit };
+if (typeof module !== 'undefined') module.exports = { blockPerRail, railNotes, splitModel, modelNotes, ocrFix, ocrModelLines, recG, parseOrderLine, checkItem, parseStockLine, buildPlan, planSpec, specInfo, symG, rawG, fmt, badLimit };
 
   </script>
   <script type="text/babel" data-presets="react">
@@ -505,6 +513,41 @@ const chip = (bg, fg) => ({ display: 'inline-block', background: bg, color: fg, 
 const STATUS = { ok: ['#dcfce7', '#166534', '정상'], rec: ['#e0f2fe', '#0369a1', '추천G'], warn: ['#fef3c7', '#92400e', '확인필요'], out: ['#e2e8f0', '#334155', '제외'], err: ['#fee2e2', '#991b1b', '오류'] };
 
 // ── 레일 절단 도식 ──
+// ── 주문 확인 1줄: 원문 + 읽은 값(길이·G·수량·총 블럭)을 나란히 ──
+function CheckRow({ it, first, color, same }) {
+  const st = it.gFix && it.status === 'ok' ? 'warn' : it.status;
+  const [bg, fg, t] = STATUS[st];
+  const segs = splitModel(it.model);
+  const per = blockPerRail(it.model);
+  const notes = modelNotes(segs.filter(s => s.k !== 'count'), it.railSuf);
+  const hl = { count: [C.skyL, C.skyD], pre: ['#fef3c7', '#92400e'], ext: ['#fef3c7', '#92400e'] };
+  const cell = (k, v) => <div><div style={{ fontSize: 11.5, color: C.sub }}>{k}</div><div style={{ fontSize: 16, fontWeight: 800, whiteSpace: 'nowrap' }}>{v}</div></div>;
+  return (
+    <div className="chk" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '10px 0', borderTop: first ? 'none' : `1px solid ${C.line}` }}>
+      <span style={{ width: 10, height: 10, borderRadius: 3, background: color, marginTop: 9, flexShrink: 0 }} />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+          <div style={{ flex: 1, minWidth: 0, fontSize: 19, fontWeight: 800, lineHeight: 1.35, wordBreak: 'break-all' }}>
+            {segs.map((s, j) => hl[s.k] ? <span key={j} style={{ background: hl[s.k][0], color: hl[s.k][1], borderRadius: 4, padding: '0 2px' }}>{s.t}</span> : <span key={j}>{s.t}</span>)}
+          </div>
+          <span style={{ ...chip(bg, fg), marginTop: 3 }}>{t}</span>
+        </div>
+        <div style={{ fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 13, color: '#475569', wordBreak: 'break-all' }}>원문 {it.raw}</div>
+        {!it.error && <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.15fr .7fr 1.25fr', gap: 4, marginTop: 5 }}>
+          {cell('길이', `${fmt(it.len)}L${it.railSuf || ''}`)}
+          {cell('G', it.fG != null ? `${fmt(it.fG)}/${fmt(it.bG)}` : '?')}
+          {cell('수량', it.qty)}
+          {cell('총 블럭', per ? `${per}×${it.qty} = ${per * it.qty}` : '레일만')}
+        </div>}
+        {notes.length > 0 && <div style={{ fontSize: 12.5, fontWeight: 700, color: '#92400e', marginTop: 3 }}>{notes.join(' · ')}</div>}
+        {it.msg && <div style={{ fontSize: 12.5, color: fg, marginTop: 3 }}>{it.msg}</div>}
+        {it.gFix && <div style={{ fontSize: 12.5, color: '#92400e', marginTop: 3 }}>원문 {it.gFix}을 G{it.gFix.slice(1).replace(/^[:=]/, '')}으로 읽음 — 확인</div>}
+        {same.length > 1 && <div style={{ fontSize: 12.5, color: C.sub, marginTop: 3 }}>같은 규격 {same.length}줄 · 합계 {same.reduce((a, x) => a + x.qty, 0)}EA</div>}
+      </div>
+    </div>
+  );
+}
+
 function BarDiagram({ bar, colorOf, print }) {
   const H = print ? 30 : 34;
   const segAll = [
@@ -1380,7 +1423,7 @@ function App() {
       <div className="app" style={{ background: C.bg, minHeight: '100vh', paddingBottom: 90, fontFamily: '"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif', color: C.ink }}>
         <div style={{ background: 'linear-gradient(135deg,#0ea5e9,#38bdf8)', color: 'white', padding: '14px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div>
-            <div style={{ fontSize: 17, fontWeight: 900, letterSpacing: '-0.5px' }}>레일 절단 · 작업 요청서 <span style={{ fontSize: 11, opacity: .85 }}>v9.10</span></div>
+            <div style={{ fontSize: 17, fontWeight: 900, letterSpacing: '-0.5px' }}>레일 절단 · 작업 요청서 <span style={{ fontSize: 11, opacity: .85 }}>v9.11</span></div>
             <div style={{ fontSize: 11, opacity: .9, marginTop: 2 }}>주문 붙여넣기 → 절단 계획 → PDF | 태광베어링</div>
           </div>
           <button onClick={resetAll} style={{ background: 'rgba(255,255,255,.2)', color: 'white', border: '1px solid rgba(255,255,255,.5)', borderRadius: 8, padding: '7px 12px', fontSize: 13, fontWeight: 700 }}>새 작업</button>
@@ -1454,23 +1497,9 @@ function App() {
             )}
             {realItems.length > 0 && (
               <div style={{ marginTop: 10 }}>
-                {realItems.map((it, i) => {
-                  const [bg, fg, t] = STATUS[it.status];
-                  return (
-                    <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '7px 0', borderTop: i ? `1px dashed ${C.line}` : 'none' }}>
-                      <span style={{ width: 10, height: 10, borderRadius: 3, background: colorOf(it.line), marginTop: 5, flexShrink: 0 }} />
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 13.5, fontWeight: 700, wordBreak: 'break-all' }}>
-                          {itemText(it)} <span style={{ color: C.skyD }}>× {it.qty}EA</span>
-                        </div>
-                        {it.msg && <div style={{ fontSize: 12, color: fg, marginTop: 2 }}>{it.msg}</div>}
-                      </div>
-                      <span style={chip(bg, fg)}>{t}</span>
-                    </div>
-                  );
-                })}
+                {realItems.map((it, i) => <CheckRow key={i} it={it} first={!i} color={colorOf(it.line)} same={realItems.filter(x => !x.error && !it.error && itemText(x) === itemText(it))} />)}
                 <div style={{ fontSize: 12, color: C.sub, marginTop: 6 }}>
-                  {realItems.length}종 · {realItems.reduce((s, i) => s + i.qty, 0)}EA
+                  {realItems.length}종 · {realItems.reduce((s, i) => s + (i.qty || 0), 0)}EA
                   {errCount > 0 && <b style={{ color: '#dc2626' }}> · 오류 {errCount}건은 주문 문구를 고쳐 주세요</b>}
                   {skipped.length > 0 && <span> · 형번 없는 줄 {skipped.length}개 무시</span>}
                 </div>
@@ -1668,6 +1697,7 @@ function App() {
 ReactDOM.createRoot(document.getElementById('root')).render(<App />);
 
   </script>
+  <!-- v9.11 (2026-12-26): 주문 확인 목록에 원문과 길이·G·수량·총 블럭을 나란히 표시 -->
   <!-- v9.10 (2026-12-23): 절단 계획서는 출력하지 않고 화면 참고용으로만 -->
   <!-- v9.9.1 (2026-12-23): 인쇄 시 규격·수량 높이 맞춤, 레일 M 강조 제외 -->
   <!-- v9.9 (2026-12-23): SRS 앞 블럭수·레일 기호 인식, 규격별 여러 장, 출력 내용 직접 수정 -->
