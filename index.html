@@ -4,15 +4,37 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <meta name="theme-color" content="#0ea5e9"/>
-  <title>레일 절단 최적화 v10.0</title>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <title>레일 원장 계산기 v11.0</title>
   <style>
     *{box-sizing:border-box;margin:0;padding:0;}
-    body{background:#f0f9ff;-webkit-text-size-adjust:100%;}
-    button{cursor:pointer;font-family:inherit;}
-    textarea:focus,input:focus{border-color:#0ea5e9!important;}
+    body{background:#f0f9ff;color:#0f172a;font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif;-webkit-text-size-adjust:100%;}
+    button,input{font-family:inherit;color:inherit;} button{cursor:pointer;}
+    header{background:#0ea5e9;color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;}
+    header h1{font-size:18px;font-weight:900;} header small{font-size:11px;font-weight:600;}
+    header button{background:none;color:#fff;border:1px solid #fff;border-radius:8px;padding:8px 14px;font-size:13px;font-weight:700;}
+    main{max-width:560px;margin:0 auto;padding:12px;}
+    .card{background:#fff;border:1px solid #cfe8f7;border-radius:12px;padding:14px;margin-bottom:12px;}
+    h2{font-size:15px;font-weight:800;color:#0369a1;margin-bottom:10px;}
+    .sr{display:grid;grid-template-columns:48px 1fr;align-items:start;margin-bottom:6px;}
+    .sr>b{font-size:13px;color:#64748b;line-height:38px;} .sr>div{display:flex;flex-wrap:wrap;gap:5px;}
+    .sz{min-width:42px;height:38px;padding:0 8px;border:1.5px solid #cfe8f7;background:#fff;border-radius:8px;font-size:15px;font-weight:700;}
+    .on{background:#0369a1!important;border-color:#0369a1!important;color:#fff!important;}
+    .f{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;gap:8px;margin-top:12px;}
+    label{font-size:12px;font-weight:700;color:#64748b;display:block;}
+    input{width:100%;border:1.5px solid #cfe8f7;border-radius:8px;padding:10px 8px;font-size:17px;font-weight:700;background:#fff;margin-top:4px;outline:none;}
+    input:focus{border-color:#0ea5e9;}
+    input::placeholder{color:#94a3b8;font-weight:500;}
+    #msg{font-size:13px;min-height:20px;margin-top:8px;line-height:1.5;} #msg.err{color:#b91c1c;font-weight:700;} #msg.info{color:#0369a1;}
+    #msg button{border:1.5px solid #0ea5e9;background:#e0f2fe;color:#0369a1;border-radius:7px;padding:5px 10px;font-weight:800;margin-left:6px;}
+    #add{width:100%;border:0;border-radius:10px;background:#0369a1;color:#fff;padding:13px;font-size:16px;font-weight:800;margin-top:6px;}
+    .it{display:flex;align-items:center;gap:8px;border-top:1px solid #e2eff8;padding:8px 0;font-size:15px;} .it:first-child{border-top:0;padding-top:0;}
+    .it b{min-width:62px;} .it span{flex:1;} .it input{width:66px;text-align:right;padding:7px 8px;font-size:16px;margin:0;}
+    .it .x{border:0;background:none;color:#94a3b8;font-size:22px;width:34px;height:34px;}
+    .rs{border-top:1px solid #e2eff8;padding:12px 0;} .rs:first-of-type{border-top:0;padding-top:0;} .rs:last-child{padding-bottom:0;}
+    .rt{display:flex;justify-content:space-between;align-items:baseline;} .rt b{font-size:19px;font-weight:900;} .rt em{font-style:normal;font-size:14px;color:#64748b;} .rt strong{font-size:30px;font-weight:900;color:#0369a1;margin-left:6px;}
+    .ls{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0 6px;align-items:center;} .ls button{border:1.5px solid #cfe8f7;background:#fff;border-radius:8px;height:36px;padding:0 10px;font-size:14px;font-weight:700;} .ls input{width:92px;height:36px;padding:0 8px;font-size:14px;margin:0;}
+    .rm{font-size:13px;color:#64748b;line-height:1.5;} .bad{color:#b91c1c;font-weight:700;}
+    .empty{font-size:14px;color:#64748b;}
     #pw-screen{position:fixed;inset:0;background:linear-gradient(160deg,#e0f2fe,#bae6fd);display:flex;align-items:center;justify-content:center;z-index:9999;}
     #pw-screen.hidden{display:none;}
     .pw-box{background:white;border-radius:16px;padding:32px 28px;text-align:center;box-shadow:0 10px 30px rgba(3,105,161,.18);width:300px;font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif;}
@@ -27,7 +49,7 @@
 <body>
   <div id="pw-screen">
     <div class="pw-box">
-      <div class="pw-title">레일 절단 최적화</div>
+      <div class="pw-title">레일 원장 계산기</div>
       <div class="pw-sub">태광베어링 | 비밀번호를 입력하세요</div>
       <input id="pw-input" class="pw-input" type="password" inputmode="numeric" maxlength="20" onkeydown="if(event.key==='Enter')checkPw()"/>
       <button class="pw-btn" onclick="checkPw()">확인</button>
@@ -45,39 +67,43 @@
     }
     try{if(localStorage.getItem('lm_auth')==='1'||sessionStorage.getItem('lm_auth')==='1')document.addEventListener('DOMContentLoaded',unlock);}catch(e){}
   </script>
-
-  <div id="root"></div>
+  <div id="root">
+    <header><h1>레일 원장 계산기 <small>v11.0</small></h1><button id="clr">비우기</button></header>
+    <main>
+      <section class="card">
+        <h2>필요한 레일</h2>
+        <div id="grid"></div>
+        <div class="f">
+          <label>길이<input id="len" inputmode="decimal" autocomplete="off" placeholder="1240"/></label>
+          <label>앞 G<input id="fg" inputmode="decimal" autocomplete="off" placeholder="자동"/></label>
+          <label>뒤 G<input id="bg" inputmode="decimal" autocomplete="off" placeholder="같게"/></label>
+          <label>수량<input id="qty" inputmode="numeric" autocomplete="off"/></label>
+        </div>
+        <div id="msg" aria-live="polite"></div>
+        <button id="add">추가</button>
+      </section>
+      <section class="card" id="listc" hidden><h2>입력한 것</h2><div id="list"></div></section>
+      <section class="card"><h2>필요한 원장</h2><div id="res"></div></section>
+    </main>
+  </div>
   <script>
-// ═══ LM 레일 절단 계산 로직 (v9) ═══════════════════════════════
-// 순수 함수만 — 화면(React)과 분리
-
+// ═══ 계산 로직 (v10과 동일: 구멍 피치에 맞춰 배치) ═══
 const PITCH_DB = {
   HSR: { 15:60, 20:60, 25:60, 30:80, 35:80, 45:105, 55:120, 65:150 },
   SR:  { 15:60, 20:60, 25:60, 30:80, 35:80 },
   SHS: { 15:60, 20:60, 25:60, 30:80, 35:80, 45:105, 55:120 },
   SRS: { 9:20, 12:25, 15:40, 20:60, 25:60, '9W':30, '12W':40, '15W':40 },
 };
-// THK 카탈로그 표준 G (LM 전체 카다록 A1-104·118·164·206·222) — SSR은 SR과 동일
 const STD_G = {
   HSR: { 15:20, 20:20, 25:20, 30:20, 35:20, 45:22.5, 55:30, 65:35 },
   SR:  { 15:20, 20:20, 25:20, 30:20, 35:20 },
   SHS: { 15:20, 20:20, 25:20, 30:20, 35:20, 45:22.5, 55:30 },
   SRS: { 9:7.5, 12:10, 15:15, 20:20, 25:20, '9W':10, '12W':15, '15W':15 },
 };
-// 카탈로그에 있는 사이즈 (THK 카탈로그 앱 형번표 기준) — 없으면 형번 오타로 봄
-const SIZES = {
-  HSR: [8, 10, 12, 15, 20, 25, 30, 35, 45, 55, 65, 85],
-  SR:  [15, 20, 25, 30, 35, 45, 55, 70, 85],
-  SSR: [15, 20, 25, 30, 35],
-  SHS: [15, 20, 25, 30, 35, 45, 55, 65],
-  SRS: [5, 7, 9, 12, 15, 20, 25],
-};
 const MIN_END_G = 5; // 끝단 G 최소
 const RAW_STD = [3000, 4000];          // HSR·SR·SHS 원장
 const RAW_SRS = [1600, 1430, 1420, 2000]; // SRS 원장
 const INHOUSE_MAX = 45;                // 사내 절단 최대 사이즈
-
-// 레일규격 정보 (SSR → SR 레일 공용)
 function specInfo(series, size, wide) {
   const ser = series === 'SSR' ? 'SR' : series;
   const isSRS = ser === 'SRS';
@@ -88,19 +114,14 @@ function specInfo(series, size, wide) {
   const stdG = (STD_G[ser] || {})[k] || null;
   return { ser, size: Number(size), wide: w, key, pitch, stdG, isSRS };
 }
-
-// 악성재고 기준 (미만이면 악성)
 function badLimit(spec) {
   if (spec.isSRS) return 60;
   if (spec.size <= 20) return 100;
   if (spec.size <= 35) return 120;
   return 160;
 }
-
 const r1 = v => Math.round(v * 10) / 10;
 const fmt = v => String(r1(v)).replace(/\.0$/, '');
-
-// 대칭 G 후보 중 기준 이상 최소값
 function symG(len, p, floor) {
   const r = ((len % p) + p) % p;
   const c = [r / 2, (r + p) / 2];
@@ -109,8 +130,6 @@ function symG(len, p, floor) {
   return g === undefined ? c[1] : g;
 }
 const rawG = (L, p) => symG(L, p, 10);
-
-// G 미기재 시 추천 G: 양쪽 동일(실무 90% 이상). 가능한 대칭 G 중 카탈로그 표준 G에 가장 가까운 값 (같으면 큰 쪽)
 function recG(len, spec) {
   const p = spec.pitch, G = spec.stdG || p / 3;
   const r = ((len % p) + p) % p;
@@ -124,134 +143,6 @@ function recG(len, spec) {
   if (best === null) best = r1(r / 2);
   return [best, best];
 }
-
-function norm(s) {
-  return String(s).toUpperCase()
-    .replace(/（/g, '(').replace(/）/g, ')').replace(/：/g, ':')
-    .replace(/／/g, '/').replace(/[×＊]/g, 'X').replace(/\t/g, ' ');
-}
-
-const MODEL_RE = /(HSR|SSR|SHS|SRS|SR)\s?(\d{1,2})([A-Z][A-Z0-9]*)?/;
-
-// 형번 분해 → 강조용 조각: 기본(시리즈·사이즈·블럭형상) / 블럭 개수 / 씰 / 예압(C0·C1) / 특이 기호(F 레이던트, E 특주 등)
-const SEAL_RE = /(UU|SS|ZZ|DD|KK|LL|RR|GG|HH|JJ|TT|NN|PP)/;
-function splitModel(model) {
-  const m = String(model || '').match(MODEL_RE);
-  if (!m) return [{ t: model || '', k: 'base' }];
-  const head = m[1] + m[2];
-  const suf = m[3] || '';
-  const segs = [];
-  const lead = String(model).slice(0, m.index).match(/(\d{1,2})$/);
-  if (lead) segs.push({ t: lead[1], k: 'count' });
-  const sm = suf.match(SEAL_RE);
-  let pre = sm ? suf.slice(0, sm.index) : suf, seal = sm ? sm[0] : '', post = sm ? suf.slice(sm.index + 2) : '';
-  // 씰 기호 없이 끝나는 C0·C1은 예압 (CKZC1, C2C1) — HSR25C1처럼 형상 바로 뒤 숫자는 블럭 개수
-  const np = !sm && pre.match(/^(.*(?:\d|[KQ]Z))(C[01])$/);
-  if (np) { pre = np[1]; post = np[2]; }
-  const cm = pre.match(/^([A-Z]*?)(\d+)$/);   // 블럭형상 + 개수 (HSR25C3 → C, 3)
-  if (cm && cm[2]) { segs.push({ t: head + cm[1], k: 'base' }); segs.push({ t: cm[2], k: 'count' }); }
-  else segs.push({ t: head + pre, k: 'base' });
-  if (seal) segs.push({ t: seal, k: 'seal' });
-  const pm = post.match(/C[01]/);
-  if (pm) {
-    if (pm.index > 0) segs.push({ t: post.slice(0, pm.index), k: 'ext' });
-    segs.push({ t: pm[0], k: 'pre' });
-    post = post.slice(pm.index + 2);
-  }
-  if (post) segs.push({ t: post, k: 'ext' });
-  return segs;
-}
-// 레일 1개당 블럭 수: 숫자 표기가 없으면 1개, 블럭 기호가 없는 레일 단품(HSR25, SRS12W)은 0
-function blockPerRail(model) {
-  const c = splitModel(model).find(s => s.k === 'count');
-  if (c) return Number(c.t);
-  const m = String(model || '').match(MODEL_RE);
-  const suf = (m && m[3]) || '';
-  return !suf || (m[1] === 'SRS' && suf === 'W') ? 0 : 1;
-}
-// 실수 방지용 설명 (블럭 3개 · 예압 C1 · 레이던트 · 특주 · 레일 M)
-function railNotes(suf) {
-  const out = [];
-  let r = suf || '';
-  if (r.includes('T')) { out.push('T 연결가공'); r = r.replace('T', ''); }
-  r = r.replace('M', ''); // M(스테인리스 레일)은 표시만, 설명 생략
-  const acc = r.match(/SP|UP|H|P/);
-  if (acc) { out.push(`정밀도 ${acc[0]}`); r = r.replace(acc[0], ''); }
-  if (r) out.push(`레일 ${r} 기호`);
-  return out;
-}
-function modelNotes(segs, railSuf) {
-  const out = [];
-  segs.forEach(s => {
-    if (s.k === 'count') out.push(`블럭 ${s.t}개`);
-    if (s.k === 'pre') out.push(`예압 ${s.t}`);
-    if (s.k === 'ext') {
-      let rest = s.t;
-      if (rest.includes('F')) { out.push('F 레이던트'); rest = rest.replace('F', ''); }
-      if (rest.includes('E')) { out.push('E 특주'); rest = rest.replace('E', ''); }
-      if (rest) out.push(`${rest} 특이기호`);
-    }
-  });
-  return out.concat(railNotes(railSuf));
-}
-
-// 주문 1줄 인식
-function parseOrderLine(raw) {
-  const t = norm(raw).trim();
-  if (!t) return null;
-  const m = t.match(MODEL_RE);
-  if (!m) return { raw: raw.trim(), kind: 'skip' };
-  let suffix = m[3] || '';
-  // HSR A타입은 단종 → C타입으로 작업 (원문은 그대로 표시)
-  const aToC = m[1] === 'HSR' && /^A(?=\d|UU|SS|ZZ|DD|KK|LL|RR|GG|HH|JJ|TT|NN|PP|C[01]|$)/.test(suffix);
-  if (aToC) suffix = 'C' + suffix.slice(1);
-  const spec = specInfo(m[1], m[2], m[1] === 'SRS' && suffix.startsWith('W'));
-  // 형번 앞 숫자 = 레일 1개에 조립되는 블럭 수 (예: 2SRS9WMUU)
-  const lead = (t.slice(0, m.index).match(/(\d{1,2})$/) || [])[1] || '';
-  const model = lead + m[1] + m[2] + suffix;
-  const badSize = !SIZES[m[1]].includes(Number(m[2])) ? `없는 규격 ${m[1]}${m[2]} — 형번 확인 (${m[1]} 사이즈: ${SIZES[m[1]].join('·')})` : '';
-  const rest = t.slice(m.index + m[0].length);
-
-  // 길이: 숫자+L/MM 우선, 없으면 50 이상 첫 숫자
-  // 길이 뒤 기호: M(스테인리스 레일), T(연결), H/P/SP/UP(정밀도) 등 — 210LM, 3800LT
-  let lm = rest.match(/(\d{2,5}(?:\.\d+)?)\s*(L|MM)((?:SP|UP|[A-FH-WYZ]){0,3})/);
-  if (!lm) {
-    const any = rest.match(/(\d{2,5}(?:\.\d+)?)/);
-    if (any && Number(any[1]) >= 50) lm = [any[0], any[1], '', ''];
-  }
-  if (!lm) return { raw: raw.trim(), kind: 'item', model, spec, error: '길이를 찾지 못함' };
-  const len = Number(lm[1]);
-  let railSuf = lm[2] === 'L' ? (lm[3] || '') : '';
-  // 정밀도 H급은 쓰지 않기로 협의됨(모든 거래처) → 빼고 작업 (원문은 그대로 표시)
-  const hDrop = railSuf.includes('H');
-  if (hDrop) railSuf = railSuf.replace('H', '');
-  const T = railSuf.includes('T');
-  const rest2 = rest.slice(rest.indexOf(lm[0]) + lm[0].length);
-
-  // G: 앞/뒤 (슬래시)
-  const gm = rest2.match(/G?\s*[:=]?\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/) ||
-             rest2.match(/^\s*\(\s*G?\s*[:=]?\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*\)/);   // (G20,20)
-  let fG = null, bG = null, rest3 = rest2, gSingle = false, gFix = '';
-  if (gm) {
-    fG = Number(gm[1]); bG = Number(gm[2]);
-    rest3 = rest2.slice(rest2.indexOf(gm[0]) + gm[0].length);
-  } else {
-    // G 하나만: (G20), G:20, G=20 — 길이 바로 뒤에서만 (이미지 인식 시 G→6 오인 허용)
-    const gs = rest2.match(/^\s*(?:\(\s*[G6]|G)\s*[:=]?\s*(\d{1,3}(?:\.\d+)?)\s*\)?/);
-    if (gs) { fG = bG = Number(gs[1]); gSingle = true; if (/^\s*\(\s*6/.test(gs[0])) gFix = gs[0].replace(/[()\s]/g, ''); rest3 = rest2.slice(gs[0].length); }
-  }
-  // 수량 — 못 찾으면 1로 넣지 않고 오류로 알림
-  const qm = rest3.match(/(\d+)\s*(EA|SET|세트|개|PCS|본|EA\.)/) ||
-             rest3.match(/(?:EA|SET|PCS|개|본)\s+(\d+)(?=\s|$)/) ||
-             rest3.match(/(?:^|\s)[X\*\-]\s*(\d+)/) ||
-             rest3.match(/^[)\s]*(\d{1,4})(?=\s|$)/) ||   // 표에서 복사: 규격 다음 칸이 수량 (뒤에 비고가 있어도)
-             rest3.match(/(\d+)\s*$/);
-  const qty = qm ? Number(qm[1]) : 0;
-
-  return { raw: raw.trim(), kind: 'item', model, spec, len, T, railSuf, fG, bG, gGiven: fG != null, gSingle, gFix, aToC, hDrop, badSize, qty };
-}
-
-// 주문 항목 검증 → status: ok | warn | out(계획 제외) | err
 function checkItem(it) {
   if (it.error) return { ...it, status: 'err', msg: it.error };
   if (it.badSize) return { ...it, status: 'err', msg: it.badSize };
@@ -288,40 +179,16 @@ function checkItem(it) {
   if (o.gAssumed) return { ...o, status: 'rec', msg: `G 미기재 → 추천 G ${fmt(o.fG)}/${fmt(o.bG)} 적용 (양쪽 동일 · 표준 G${fmt(sp.stdG || o.fG)} 기준)` };
   return { ...o, status: 'ok', msg: '' };
 }
-
-// 자투리 1줄 인식: HSR25-1990L(40/30) [x2]
-const STOCK_RE = /(HSR|SSR|SHS|SRS|SR)\s?(\d{1,2})(W)?[A-Z0-9]*?\s*[-+\s]\s*(\d{2,5}(?:\.\d+)?)\s*L?\s*(T)?\s*\(\s*(?:G\s*:?\s*)?(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*\)/;
-function parseStockLine(raw) {
-  const t = norm(raw).trim();
-  if (!t) return null;
-  const m = t.match(STOCK_RE);
-  if (!m) return { raw: raw.trim(), ok: false, msg: '형식: HSR25-1990L(40/30)' };
-  const spec = specInfo(m[1], m[2], !!m[3]);
-  const len = Number(m[4]), f = Number(m[6]), b = Number(m[7]);
-  const after = t.slice(m.index + m[0].length);
-  const qm = after.match(/X\s*(\d+)/) || after.match(/(\d+)\s*(EA|개|본)/);
-  const qty = qm ? Math.max(1, Number(qm[1])) : 1;
-  if (!spec.pitch) return { raw: raw.trim(), ok: false, msg: '피치 정보 없음' };
-  const net = len - f - b, H = Math.round(net / spec.pitch) + 1;
-  if (net < 0 || Math.abs(net - (H - 1) * spec.pitch) > 0.5)
-    return { raw: raw.trim(), ok: false, msg: `G값이 피치(${spec.pitch})와 안 맞음` };
-  return { raw: raw.trim(), ok: true, spec, len, f, b, qty, label: `${spec.key}-${fmt(len)}L(${fmt(f)}/${fmt(b)})` };
-}
-
-// ── 피치(구멍) 기준 배치 ─────────────────────────────────
 function mkBar(src, L, f, b, p, label) {
   const H = Math.round((L - f - b) / p) + 1;
   return { src, L, f, b, p, H, label, pieces: [], end: 0, lastHole: -1 };
 }
 const holeX = (bar, k) => bar.f + k * bar.p;
-
-// trimOK: 끝단을 잘라낼 때 너무 얇게(0 초과 minTrim 미만) 자르는 건 불가. 원장은 실제 G 여유가 있어 허용.
 function trimOK(trim, src, minTrim) {
   if (trim < -0.01) return false;
   if (src === 'raw') return true;
   return trim < 0.01 || trim >= minTrim - 0.01;
 }
-
 function tryPlace(bar, holes, a, b, minTrim) {
   const empty = bar.pieces.length === 0;
   const k0 = empty ? 0 : bar.lastHole + 1;
@@ -340,7 +207,6 @@ function tryPlace(bar, holes, a, b, minTrim) {
   }
   return null;
 }
-
 function bestOn(bar, pc, minTrim) {
   const ors = [[pc.fG, pc.bG, false]];
   if (pc.fG !== pc.bG) ors.push([pc.bG, pc.fG, true]);
@@ -354,13 +220,10 @@ function bestOn(bar, pc, minTrim) {
   }
   return best;
 }
-
 function applyPlace(bar, pc, r) {
   bar.pieces.push({ ...pc, a: r.a, b: r.b, flip: r.flip, start: r.start, end: r.end });
   bar.end = r.end; bar.lastHole = r.kl;
 }
-
-// 한 레일규격 계획. rawMode: 'auto' | 길이(number)
 function planSpec(spec, items, stocks, rawMode, rawGOverride, minTrim) {
   const p = spec.pitch;
   const pieces = [];
@@ -425,303 +288,96 @@ function planSpec(spec, items, stocks, rawMode, rawGOverride, minTrim) {
 }
 function cmp(a, b) { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i]; return 0; }
 
-// 전체 계획
-function buildPlan(items, stockLines, rawCfg, minTrim) {
-  const groups = {};
-  items.forEach(it => {
-    if (it.status !== 'ok' && it.status !== 'warn' && it.status !== 'rec') return;
-    (groups[it.spec.key] = groups[it.spec.key] || { spec: it.spec, items: [], stocks: [] }).items.push(it);
-  });
-  stockLines.filter(s => s && s.ok).forEach(s => { if (groups[s.spec.key]) groups[s.spec.key].stocks.push(s); });
-  return Object.values(groups).map(g => {
-    const cfg = rawCfg[g.spec.key] || {};
-    const mode = cfg.mode || 'auto';
-    const plan = planSpec(g.spec, g.items, g.stocks, mode, cfg.g, minTrim);
-    const modes = ['auto', ...(g.spec.isSRS ? RAW_SRS : RAW_STD)];
-    plan.compare = modes.map(md => {
-      const r = md === mode ? plan : planSpec(g.spec, g.items, g.stocks, md, cfg.g, minTrim);
-      return { mode: md, rawTotal: r.rawTotal, rawCount: r.rawCount, bad: r.badCount, failed: r.failed.length };
-    });
-    plan.mode = mode;
-    return plan;
+// ═══ 화면 ═══
+const GRID = { HSR: ['15','20','25','30','35','45'], SR: ['15','20','25','30','35'], SHS: ['15','20','25','30','35','45'], SRS: ['9','12','15','9W','12W','15W'] };
+const LENS = k => k.startsWith('SRS') ? (k === 'SRS9' ? [1240, 1430, 1600] : [1600, 1430, 1420, 2000]) : [3000, 4000];
+const DEF = k => k === 'SRS9' ? 1240 : k === 'SRS12' || k === 'SRS9W' ? 1430 : k.startsWith('SRS') ? 1600 : 3000;
+const $ = id => document.getElementById(id), LS = 'lmcut11';
+let st = { sel: '', items: [], raw: {} };
+try { const s = JSON.parse(localStorage.getItem(LS)); if (s && Array.isArray(s.items)) st = { sel: s.sel || '', items: s.items, raw: s.raw || {} }; } catch (e) {}
+const save = () => { try { localStorage.setItem(LS, JSON.stringify(st)); } catch (e) {} };
+const num = v => { const x = String(v).trim(); return /^\d+(\.\d+)?$/.test(x) ? Number(x) : null; };
+const specOf = k => { const m = k.match(/^([A-Z]+)(\d+)(W?)$/); return specInfo(m[1], Number(m[2]), !!m[3]); };
+const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+
+function check() { // 입력칸 검사 → { item } 또는 { err, fix } 또는 { wait }
+  const len = num($('len').value), fv = $('fg').value.trim(), bv = $('bg').value.trim(), q = num($('qty').value);
+  if (!st.sel) return { wait: '규격을 먼저 누르세요' };
+  if ($('len').value.trim() === '') return { wait: '길이를 넣으세요' };
+  if (!len) return { err: '길이는 숫자로 넣어 주세요' };
+  const spec = specOf(st.sel);
+  let f = fv === '' ? null : num(fv), b = bv === '' ? f : num(bv);
+  if ((fv !== '' && f == null) || (bv !== '' && b == null)) return { err: 'G는 숫자로 넣어 주세요' };
+  if (f == null && b != null) f = b;
+  const given = f != null;
+  const it = checkItem({ kind: 'item', model: st.sel, spec, len, T: false, railSuf: '', fG: f, bG: b, gGiven: given, gSingle: false, qty: 1 });
+  if (it.status === 'err' || it.status === 'out' || it.fG == null) {
+    const g = it.status === 'err' && spec.pitch ? recG(len, spec)[0] : null;
+    return { err: it.status === 'err' && given ? `G ${fmt(f)}/${fmt(b)}는 피치 ${spec.pitch}에 안 맞습니다` : it.msg || '이 길이로는 계산할 수 없습니다', fix: g != null && len > 2 * g && Math.abs((len - 2 * g) / spec.pitch - Math.round((len - 2 * g) / spec.pitch)) < 0.02 ? g : null };
+  }
+  if (given && (Math.abs((len - it.fG - it.bG) / spec.pitch - Math.round((len - it.fG - it.bG) / spec.pitch)) * spec.pitch > 0.6)) return { err: `G ${fmt(it.fG)}/${fmt(it.bG)}는 피치 ${spec.pitch}에 안 맞습니다` };
+  if (!q || q % 1) return { wait: (given ? '' : `G를 비우면 ${fmt(it.fG)}/${fmt(it.bG)}로 계산 · `) + '수량을 넣으세요', given };
+  return { item: { k: st.sel, len, f: it.fG, b: it.bG, q, auto: !given }, info: given ? '' : `G를 비우면 ${fmt(it.fG)}/${fmt(it.bG)}로 계산` };
+}
+function msg() {
+  const c = check(), m = $('msg'); m.textContent = ''; m.className = c.err ? 'err' : 'info';
+  m.append(c.err || c.wait || c.info || '');
+  if (c.err && c.fix != null) { const b = el('button', '', `G ${fmt(c.fix)}/${fmt(c.fix)} 적용`); b.onclick = () => { $('fg').value = fmt(c.fix); $('bg').value = fmt(c.fix); msg(); $('qty').focus(); }; m.append(b); }
+  return c;
+}
+function add() {
+  const c = msg();
+  if (!c.item) { if (c.wait) $('msg').className = 'err'; if (st.sel) (num($('len').value) ? (c.err ? $('fg') : $('qty')) : $('len')).focus(); return; }
+  const n = c.item, ex = st.items.find(i => i.k === n.k && i.len === n.len && i.f === n.f && i.b === n.b);
+  if (ex) ex.q += n.q; else st.items.push(n);
+  ['len', 'fg', 'bg', 'qty'].forEach(i => $(i).value = ''); save(); render();
+  $('msg').className = 'info'; $('msg').textContent = ex ? `같은 규격이 있어 수량을 더했습니다 (${ex.q}개)` : `${n.k} ${fmt(n.len)}L ${n.q}개 추가됨`;
+  $('len').focus();
+}
+function result() {
+  const box = $('res'); box.textContent = '';
+  const keys = [...new Set(st.items.map(i => i.k))];
+  if (!keys.length) { box.append(el('div', 'empty', '레일을 추가하면 여기에 원장 개수가 나옵니다')); return; }
+  keys.forEach(k => {
+    const L = st.raw[k] || DEF(k), its = st.items.filter(i => i.k === k), spec = specOf(k);
+    const list = its.map((i, n) => checkItem({ kind: 'item', model: k, spec, len: i.len, T: false, railSuf: '', fG: i.f, bG: i.b, gGiven: true, gSingle: false, qty: i.q, line: n })).filter(i => i.qty > 0);
+    const p = planSpec(spec, list, [], L, null, 5);
+    const d = el('div', 'rs'), t = el('div', 'rt'), r = el('span'); t.append(el('b', '', k), r);
+    r.append(el('em', '', `${fmt(L)}L 원장`), el('strong', '', `${p.rawTotal}개`)); d.append(t);
+    const ls = el('div', 'ls');
+    LENS(k).forEach(v => { const b = el('button', v === L ? 'on' : '', v + 'L'); b.setAttribute('aria-pressed', v === L); b.onclick = () => { st.raw[k] = v; save(); result(); }; ls.append(b); });
+    const c = el('input'); c.inputMode = 'numeric'; c.placeholder = '직접 입력'; c.setAttribute('aria-label', k + ' 원장 길이 직접 입력'); if (!LENS(k).includes(L)) c.value = L;
+    c.onchange = () => { const v = num(c.value); if (v >= 100 && v <= 6000) st.raw[k] = v; else delete st.raw[k]; save(); result(); }; ls.append(c); d.append(ls);
+    const g = {}; p.remainders.forEach(x => { g[x.label] = (g[x.label] || 0) + 1; });
+    const rem = Object.entries(g).map(([a, n]) => a.replace(k + '-', '') + (n > 1 ? `×${n}` : '')).join(', ');
+    d.append(el('div', 'rm', `레일 ${list.reduce((a, i) => a + i.qty, 0)}개` + (rem ? ` · 남는 것 ${rem}` : '')));
+    if (p.failed.length) d.append(el('div', 'rm bad', `⚠ ${p.failed.length}개는 ${fmt(L)}L 원장에서 못 자릅니다 (위 개수에 안 들어감)`));
+    box.append(d);
   });
 }
-
-function rawCountText(rc) {
-  return Object.entries(rc).map(([L, c]) => `원장 ${L}L×${c}`).join(', ');
+function render() {
+  document.querySelectorAll('.sz').forEach(b => { const on = b.dataset.k === st.sel; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  $('listc').hidden = !st.items.length; const l = $('list'); l.textContent = '';
+  st.items.forEach((i, n) => {
+    const d = el('div', 'it'), q = el('input'), x = el('button', 'x', '×');
+    q.value = i.q; q.inputMode = 'numeric'; q.setAttribute('aria-label', '수량'); q.onchange = () => { const v = num(q.value); if (v && v % 1 === 0) { i.q = v; save(); result(); } else q.value = i.q; };
+    x.setAttribute('aria-label', '삭제'); x.onclick = () => { st.items.splice(n, 1); save(); render(); };
+    d.append(el('b', '', i.k), el('span', '', `${fmt(i.len)}L (${fmt(i.f)}/${fmt(i.b)})` + (i.auto ? ' G자동' : '')), q, x); l.append(d);
+  });
+  result();
 }
-
-if (typeof module !== 'undefined') module.exports = { blockPerRail, railNotes, splitModel, modelNotes, recG, parseOrderLine, checkItem, parseStockLine, buildPlan, planSpec, specInfo, symG, rawG, fmt, badLimit };
-
+Object.entries(GRID).forEach(([s, a]) => {
+  const r = el('div', 'sr'), w = el('div'); r.append(el('b', '', s), w);
+  a.forEach(n => { const b = el('button', 'sz', n); b.dataset.k = s + n; b.onclick = () => { st.sel = s + n; save(); render(); msg(); $('len').focus(); }; w.append(b); });
+  $('grid').append(r);
+});
+$('grid').append(el('div', 'rm', 'SSR은 SR을 누르세요 (레일이 같음)'));
+const order = ['len', 'fg', 'bg', 'qty'];
+order.forEach((id, i) => { $(id).oninput = msg; $(id).onkeydown = e => { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); i < 3 ? $(order[i + 1]).focus() : add(); }; });
+$('add').onclick = add;
+$('clr').onclick = () => { if (st.items.length && !confirm('입력한 것을 모두 비울까요?')) return; st.items = []; save(); order.forEach(i => $(i).value = ''); render(); msg(); };
+render(); msg();
   </script>
-  <script type="text/babel" data-presets="react">
-const { useState, useEffect, useMemo, useRef, useLayoutEffect } = React;
-
-const PALETTE = ['#0284c7','#dc2626','#7c3aed','#059669','#d97706','#db2777','#0891b2','#4f46e5','#65a30d','#ea580c','#0f766e','#9333ea'];
-const itemText = it => `${it.model}+${fmt(it.len)}L${it.railSuf || (it.T ? 'T' : '')}(G:${it.fG != null ? fmt(it.fG) : '?'}/${it.bG != null ? fmt(it.bG) : '?'})`;
-
-const SAMPLE = 'SHS25LC2SS+625L(G:20/5) 1EA\nSHS25LC2SS+1080L(G:20/40) 1EA\nSHS25LC2SS+1190L(G:20/30) 1EA';
-
-const C = { sky: '#0ea5e9', skyD: '#0369a1', skyL: '#e0f2fe', bg: '#f0f9ff', ink: '#0f172a', sub: '#64748b', line: '#cfe8f7' };
-const card = { background: 'white', borderRadius: 12, padding: '14px 14px', marginBottom: 12, border: `1px solid ${C.line}`, boxShadow: '0 1px 3px rgba(14,165,233,0.06)' };
-const h2 = { fontSize: 14, fontWeight: 800, color: C.skyD, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 };
-const inp = { width: '100%', border: `1.5px solid ${C.line}`, borderRadius: 8, padding: '9px 10px', fontSize: 15, outline: 'none', fontFamily: 'inherit', background: 'white' };
-const lbl = { fontSize: 12, fontWeight: 700, color: C.sub, marginBottom: 4, display: 'block' };
-const chip = (bg, fg) => ({ display: 'inline-block', background: bg, color: fg, fontSize: 11, fontWeight: 700, borderRadius: 5, padding: '2px 7px', whiteSpace: 'nowrap' });
-const STATUS = { ok: ['#dcfce7', '#166534', '정상'], rec: ['#e0f2fe', '#0369a1', '추천G'], warn: ['#fef3c7', '#92400e', '확인필요'], out: ['#e2e8f0', '#334155', '제외'], err: ['#fee2e2', '#991b1b', '오류'] };
-
-// ── 레일 절단 도식 ──
-// ── 주문 확인 1줄: 원문 + 읽은 값(길이·G·수량·총 블럭)을 나란히 ──
-function CheckRow({ it, first, color, same }) {
-  const st = it.gFix && it.status === 'ok' ? 'warn' : it.status;
-  const [bg, fg, t] = STATUS[st];
-  const segs = splitModel(it.model);
-  const per = blockPerRail(it.model);
-  const notes = modelNotes(segs.filter(s => s.k !== 'count'), it.railSuf);
-  const hl = { count: [C.skyL, C.skyD], pre: ['#fef3c7', '#92400e'], ext: ['#fef3c7', '#92400e'] };
-  const cell = (k, v) => <div><div style={{ fontSize: 11.5, color: C.sub }}>{k}</div><div style={{ fontSize: 16, fontWeight: 800, whiteSpace: 'nowrap' }}>{v}</div></div>;
-  return (
-    <div className="chk" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '10px 0', borderTop: first ? 'none' : `1px solid ${C.line}` }}>
-      <span style={{ width: 10, height: 10, borderRadius: 3, background: color, marginTop: 9, flexShrink: 0 }} />
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-          <div style={{ flex: 1, minWidth: 0, fontSize: 19, fontWeight: 800, lineHeight: 1.35, wordBreak: 'break-all' }}>
-            {segs.map((s, j) => hl[s.k] ? <span key={j} style={{ background: hl[s.k][0], color: hl[s.k][1], borderRadius: 4, padding: '0 2px' }}>{s.t}</span> : <span key={j}>{s.t}</span>)}
-          </div>
-          <span style={{ ...chip(bg, fg), marginTop: 3 }}>{t}</span>
-        </div>
-        <div style={{ fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 13, color: '#475569', wordBreak: 'break-all' }}>원문 {it.raw}</div>
-        {!it.error && <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.15fr .7fr 1.25fr', gap: 4, marginTop: 5 }}>
-          {cell('길이', `${fmt(it.len)}L${it.railSuf || ''}`)}
-          {cell('G', it.fG != null ? `${fmt(it.fG)}/${fmt(it.bG)}` : '?')}
-          {cell('수량', it.qty || <span style={{ color: '#dc2626' }}>?</span>)}
-          {cell('총 블럭', !per ? '레일만' : it.qty ? `${per}×${it.qty} = ${per * it.qty}` : `${per}×?`)}
-        </div>}
-        {notes.length > 0 && <div style={{ fontSize: 12.5, fontWeight: 700, color: '#92400e', marginTop: 3 }}>{notes.join(' · ')}</div>}
-        {it.msg && <div style={{ fontSize: 12.5, color: fg, marginTop: 3 }}>{it.msg}</div>}
-        {it.aToC && <div style={{ fontSize: 12.5, fontWeight: 700, color: C.skyD, marginTop: 3 }}>A타입 단종 → C타입으로 작업</div>}
-        {it.hDrop && <div style={{ fontSize: 12.5, fontWeight: 700, color: C.skyD, marginTop: 3 }}>H급 안 씀 → H 빼고 작업</div>}
-        {it.gFix && <div style={{ fontSize: 12.5, color: '#92400e', marginTop: 3 }}>원문 {it.gFix}을 G{it.gFix.slice(1).replace(/^[:=]/, '')}으로 읽음 — 확인</div>}
-        {same.length > 1 && <div style={{ fontSize: 12.5, color: C.sub, marginTop: 3 }}>같은 규격 {same.length}줄 · 합계 {same.reduce((a, x) => a + (x.qty || 0), 0)}EA</div>}
-      </div>
-    </div>
-  );
-}
-
-function BarDiagram({ bar, colorOf }) {
-  const H = 34;
-  const segAll = [
-    ...bar.pieces.map(p => ({ s: p.start, e: p.end, kind: 'piece', p })),
-    ...bar.segs,
-  ].sort((a, b) => a.s - b.s);
-  return (
-    <div style={{ position: 'relative', height: H, background: '#f8fafc', border: '1.5px solid #334155', borderRadius: 3, overflow: 'hidden' }}>
-      {segAll.map((sg, i) => {
-        const left = sg.s / bar.L * 100, w = (sg.e - sg.s) / bar.L * 100;
-        let bg, fg = 'white', txt = '';
-        if (sg.kind === 'piece') { bg = colorOf(sg.p.line); txt = `${fmt(sg.p.len)}`; }
-        else if (sg.kind === 'rem') { bg = '#bae6fd'; fg = '#075985'; txt = `잔여 ${fmt(sg.len)}`; }
-        else if (sg.kind === 'bad') { bg = '#fecaca'; fg = '#991b1b'; txt = `악성 ${fmt(sg.len)}`; }
-        else { bg = 'repeating-linear-gradient(45deg,#cbd5e1,#cbd5e1 3px,#f1f5f9 3px,#f1f5f9 6px)'; txt = ''; }
-        return (
-          <div key={i} style={{ position: 'absolute', left: left + '%', width: w + '%', top: 0, bottom: 0, background: bg,
-            borderRight: '1.5px solid #0f172a', display: 'flex', alignItems: 'center', justifyContent: 'center',
-            color: fg, fontSize: 12, fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden' }}>
-            {w > 6 ? txt : ''}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-// 절단 순서 텍스트
-function cutSteps(bar) {
-  const all = [...bar.pieces.map(p => ({ s: p.start, e: p.end, p })), ...bar.segs].sort((a, b) => a.s - b.s);
-  const steps = [];
-  all.forEach((sg, i) => {
-    if (sg.p) steps.push({ t: 'piece', text: `${fmt(sg.p.len)}L (${fmt(sg.p.a)}/${fmt(sg.p.b)})${sg.p.flip ? ' ↔방향 반대' : ''}`, line: sg.p.line });
-    else if (sg.kind === 'scrap') steps.push({ t: 'scrap', text: i === 0 ? `앞끝 ${fmt(sg.len)}mm 정리` : (i === all.length - 1 ? `뒤끝 ${fmt(sg.len)}mm 정리` : `${fmt(sg.len)}mm 버림`) });
-    else steps.push({ t: sg.kind, text: sg.kind === 'bad' ? `${sg.label} 악성 → 폐기 검토` : `${sg.label} → 재고` });
-  });
-  const cuts = [];
-  all.forEach((sg, i) => { if (i > 0) cuts.push(fmt(sg.s)); });
-  return { steps, cuts };
-}
-
-// ════ 메인 ════
-function App() {
-  const DRAFT = 'lmcut10_draft';
-  const d0 = useMemo(() => { try { return JSON.parse(localStorage.getItem(DRAFT) || '{}') || {}; } catch (e) { return {}; } }, []);
-  const [orderText, setOrderText] = useState(d0.orderText || '');
-  const [stockText, setStockText] = useState(d0.stockText || '');
-  const [rawCfg, setRawCfg] = useState(d0.rawCfg || {});
-  const [minTrim, setMinTrim] = useState(d0.minTrim ?? 5);
-  useEffect(() => { try { localStorage.setItem(DRAFT, JSON.stringify({ orderText, stockText, rawCfg, minTrim })); } catch (e) {} }, [orderText, stockText, rawCfg, minTrim]);
-
-  const items = useMemo(() => orderText.split('\n').map(parseOrderLine).filter(Boolean)
-    .map((x, i) => x.kind === 'item' ? { ...checkItem(x), line: i } : x), [orderText]);
-  const stocks = useMemo(() => stockText.split('\n').map(parseStockLine).filter(Boolean), [stockText]);
-  const plans = useMemo(() => buildPlan(items, stocks, rawCfg, Number(minTrim) || 0), [items, stocks, rawCfg, minTrim]);
-
-  const realItems = items.filter(i => i.kind === 'item');
-  const skipped = items.filter(i => i.kind === 'skip');
-  const outItems = realItems.filter(i => i.status === 'out');
-  const errCount = realItems.filter(i => i.status === 'err').length;
-  const colorIdx = {}; realItems.forEach((it, i) => { colorIdx[it.line] = PALETTE[i % PALETTE.length]; });
-  const colorOf = line => colorIdx[line] || '#64748b';
-
-  const setMode = (key, mode) => setRawCfg(c => ({ ...c, [key]: { ...(c[key] || {}), mode } }));
-  const setRawG = (key, g) => setRawCfg(c => ({ ...c, [key]: { ...(c[key] || {}), g } }));
-  const missed = errCount + outItems.length + plans.reduce((n, p) => n + p.failed.length, 0);
-  const resetAll = () => {
-    if (orderText.trim() && !window.confirm('입력한 내용을 비울까요?')) return;
-    setOrderText(''); setStockText(''); setRawCfg({}); window.scrollTo(0, 0);
-  };
-
-  return (
-    <>
-      <div className="app" style={{ background: C.bg, minHeight: '100vh', paddingBottom: 30, fontFamily: '"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif', color: C.ink }}>
-        <div style={{ background: 'linear-gradient(135deg,#0ea5e9,#38bdf8)', color: 'white', padding: '14px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div>
-            <div style={{ fontSize: 17, fontWeight: 900, letterSpacing: '-0.5px' }}>레일 절단 최적화 <span style={{ fontSize: 11, opacity: .85 }}>v10.0</span></div>
-            <div style={{ fontSize: 11, opacity: .9, marginTop: 2 }}>형번을 넣으면 필요한 원장 개수와 절단 계획 | 태광베어링</div>
-          </div>
-          <button onClick={resetAll} style={{ background: 'rgba(255,255,255,.2)', color: 'white', border: '1px solid rgba(255,255,255,.5)', borderRadius: 8, padding: '7px 12px', fontSize: 13, fontWeight: 700 }}>비우기</button>
-        </div>
-        <div style={{ maxWidth: 760, margin: '0 auto', padding: 12 }}>
-
-          {/* ① 주문 */}
-          <div style={card}>
-            <div style={h2}>① 주문 형번</div>
-            <textarea value={orderText} onChange={e => setOrderText(e.target.value)} rows={5}
-              placeholder={'한 줄에 하나씩, 수량까지 적으세요\n예) ' + SAMPLE.split('\n').join('\n    ')}
-              style={{ ...inp, fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 14, resize: 'vertical' }} />
-            {!orderText && <div style={{ textAlign: 'right', marginTop: 6 }}><button onClick={() => setOrderText(SAMPLE)} style={{ background: 'none', border: 'none', color: C.skyD, fontSize: 12, textDecoration: 'underline' }}>예시 넣어보기</button></div>}
-            {realItems.length > 0 && (
-              <div style={{ marginTop: 10 }}>
-                {realItems.map((it, i) => <CheckRow key={i} it={it} first={!i} color={colorOf(it.line)} same={realItems.filter(x => !x.error && !it.error && itemText(x) === itemText(it))} />)}
-                <div style={{ fontSize: 12, color: C.sub, marginTop: 6 }}>
-                  {realItems.length}종 · {realItems.reduce((s, i) => s + (i.qty || 0), 0)}EA
-                  {errCount > 0 && <b style={{ color: '#dc2626' }}> · 오류 {errCount}건은 주문 문구를 고쳐 주세요</b>}
-                  {skipped.length > 0 && <span> · 형번 없는 줄 {skipped.length}개 무시</span>}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* ② 자투리 */}
-          <div style={card}>
-            <div style={h2}>② 쓸 자투리 <span style={{ fontSize: 12, fontWeight: 600, color: C.sub }}>(선택)</span></div>
-            <div style={{ fontSize: 12, color: C.sub, marginBottom: 6 }}>ERP에서 확인한 자투리만 적으면 원장보다 먼저 씁니다. 저장·관리할 필요 없음.</div>
-            <textarea value={stockText} onChange={e => setStockText(e.target.value)} rows={2}
-              placeholder={'SHS25-1990L(40/30)\nHSR25-1270L(40/30) x2'}
-              style={{ ...inp, fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 14, resize: 'vertical' }} />
-            {stocks.length > 0 && <div style={{ marginTop: 6, display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-              {stocks.map((s, i) => s.ok
-                ? <span key={i} style={chip(C.skyL, C.skyD)}>{s.label}{s.qty > 1 ? ` ×${s.qty}` : ''}{plans.some(p => p.spec.key === s.spec.key) ? '' : ' (해당 주문 없음)'}</span>
-                : <span key={i} style={chip('#fee2e2', '#991b1b')}>{s.raw} — {s.msg}</span>)}
-            </div>}
-          </div>
-
-          {/* ③ 절단 계획 */}
-          {plans.length > 0 && (
-            <div style={card}>
-              <div style={h2}>③ 필요한 원장</div>
-              <div style={{ background: C.skyL, borderRadius: 10, padding: '10px 12px', marginBottom: 14 }}>
-                {plans.map(p => (
-                  <div key={p.spec.key} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 17, fontWeight: 900, lineHeight: 1.6 }}>
-                    <span>{p.spec.key}</span>
-                    <span style={{ color: C.skyD, textAlign: 'right' }}>{[rawCountText(p.rawCount).replace(/원장 /g, ''), p.stockUsed.length ? `자투리 ${p.stockUsed.length}개` : ''].filter(Boolean).join(' + ') || '-'}</span>
-                  </div>
-                ))}
-                {missed > 0 && <div style={{ fontSize: 13, fontWeight: 800, color: '#b91c1c', marginTop: 4 }}>⚠ 계산에서 빠진 것이 있음 — {[errCount && `오류 ${errCount}줄`, outItems.length && `제외 ${outItems.length}줄`, missed - errCount - outItems.length > 0 && `배치 불가 ${missed - errCount - outItems.length}개`].filter(Boolean).join(', ')}</div>}
-              </div>
-              {plans.map(pl => {
-                const cfg = rawCfg[pl.spec.key] || {};
-                return (
-                  <div key={pl.spec.key} style={{ marginBottom: 16 }}>
-                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: 16, fontWeight: 900 }}>{pl.spec.key}</span>
-                      <span style={{ fontSize: 12, color: C.sub }}>피치 {pl.spec.pitch}</span>
-                      <span style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 800, color: C.skyD }}>
-                        {[rawCountText(pl.rawCount), pl.stockUsed.length ? `자투리 ${pl.stockUsed.length}개` : ''].filter(Boolean).join(' + ') || '-'}
-                      </span>
-                    </div>
-                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 8 }}>
-                      {pl.compare.map(c => {
-                        const sel = pl.mode === c.mode;
-                        return (
-                          <button key={c.mode} onClick={() => setMode(pl.spec.key, c.mode)} style={{
-                            border: sel ? `2px solid ${C.sky}` : `1.5px solid ${C.line}`, background: sel ? C.skyL : 'white',
-                            borderRadius: 8, padding: '5px 9px', fontSize: 12, textAlign: 'left', lineHeight: 1.3 }}>
-                            <b style={{ color: sel ? C.skyD : C.ink }}>{c.mode === 'auto' ? '자동' : c.mode + 'L'}</b><br />
-                            <span style={{ color: C.sub }}>원장 {c.rawTotal}{c.bad ? <b style={{ color: '#dc2626' }}> · 악성 {c.bad}</b> : ''}{c.failed ? <b style={{ color: '#dc2626' }}> · 불가 {c.failed}</b> : ''}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    {pl.bars.map((bar, bi) => {
-                      const { steps } = cutSteps(bar);
-                      return (
-                        <div key={bi} style={{ marginBottom: 10 }}>
-                          <div style={{ fontSize: 12.5, fontWeight: 800, marginBottom: 3 }}>
-                            #{bi + 1} {bar.src === 'raw' ? `원장 ${bar.L}L (G${fmt(bar.f)}/${fmt(bar.b)})` : <span style={{ color: '#059669' }}>자투리 {bar.label}</span>}
-                          </div>
-                          <BarDiagram bar={bar} colorOf={colorOf} />
-                          <div style={{ fontSize: 12, marginTop: 4, lineHeight: 1.55 }}>
-                            {steps.map((s, i) => (
-                              <span key={i} style={{ marginRight: 10, whiteSpace: 'nowrap', display: 'inline-block',
-                                color: s.t === 'bad' ? '#dc2626' : s.t === 'scrap' ? '#94a3b8' : s.t === 'rem' ? C.skyD : C.ink, fontWeight: s.t === 'piece' ? 700 : 500 }}>
-                                {s.t === 'piece' && <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: colorOf(s.line), marginRight: 3 }} />}{s.text}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })}
-                    {pl.failed.length > 0 && <div style={{ fontSize: 12, color: '#dc2626', fontWeight: 700 }}>배치 불가 {pl.failed.length}개 — 원장 길이를 바꾸거나 수동 확인</div>}
-                    {pl.badCount > 0 && <div style={{ fontSize: 12, color: '#dc2626', marginTop: 2 }}>⚠ 악성재고 기준 미만 잔여 {pl.badCount}개 — 위 버튼으로 다른 원장 길이와 비교해 보세요</div>}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, fontSize: 12, color: C.sub }}>
-                      원장 끝단 G
-                      <input value={cfg.g ?? ''} onChange={e => setRawG(pl.spec.key, e.target.value.replace(/[^0-9.]/g, ''))} placeholder="자동"
-                        style={{ ...inp, width: 64, padding: '4px 6px', fontSize: 13 }} /> mm <span style={{ color: '#94a3b8' }}>(비우면 피치로 자동)</span>
-                    </div>
-                  </div>
-                );
-              })}
-              {outItems.length > 0 && <div style={{ fontSize: 12, color: C.sub, borderTop: `1px dashed ${C.line}`, paddingTop: 8 }}>
-                계획 제외: {outItems.map(o => `${o.model} ${fmt(o.len)}L${o.T ? 'T' : ''}`).join(', ')}
-              </div>}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 12, color: C.sub }}>
-                자투리 끝단 최소 정리
-                <input value={minTrim} onChange={e => setMinTrim(e.target.value.replace(/[^0-9.]/g, ''))} style={{ ...inp, width: 52, padding: '4px 6px', fontSize: 13 }} /> mm
-              </div>
-            </div>
-          )}
-
-        </div>
-      </div>
-    </>
-  );
-}
-
-ReactDOM.createRoot(document.getElementById('root')).render(<App />);
-
-  </script>
-  <!-- v10.0 (2026-12-26): 절단 최적화만 남김. 이미지 읽기·작업 요청서·이력 제거 (필요하면 v9.13 커밋 58be1d0) -->
-  <!-- v9.13 (2026-12-26): 없는 사이즈는 오류, 정밀도 H급 제외 -->
-  <!-- v9.12 (2026-12-26): 이미지 표를 칸별로 읽어 수량 연결, 수량 없으면 오류 표시, HSR A타입 → C타입 -->
-  <!-- v9.11 (2026-12-26): 주문 확인 목록에 원문과 길이·G·수량·총 블럭을 나란히 표시 -->
-  <!-- v9.10 (2026-12-23): 절단 계획서는 출력하지 않고 화면 참고용으로만 -->
-  <!-- v9.9.1 (2026-12-23): 인쇄 시 규격·수량 높이 맞춤, 레일 M 강조 제외 -->
-  <!-- v9.9 (2026-12-23): SRS 앞 블럭수·레일 기호 인식, 규격별 여러 장, 출력 내용 직접 수정 -->
-  <!-- v9.8 (2026-12-17): 출력 시에만 이력 등록 -->
-  <!-- v9.7 (2026-12-17): 발주내역 특이사항 강조 -->
-  <!-- v9.6 (2026-12-15): 구글 시트 공유 이력 -->
-  <!-- v9.5 (2026-12-15): 이력 관리 -->
-  <!-- v9.4 (2026-12-15): 좌우 G 다르면 확인필요 -->
-  <!-- v9.3 (2026-12-15): 이미지 글자 인식 -->
-  <!-- v9 (2026-12-13): 주문 붙여넣기 → 피치 기준 절단 계획 → 사내 양식 작업 요청서 PDF -->
+  <!-- v11.0 (2026-12-26): 규격·길이·G·수량 입력 → 원장 개수만 계산. 이전: v10.0=5c4f400, v9.13=58be1d0, v8.1=be824c9 -->
 </body>
 </html>
