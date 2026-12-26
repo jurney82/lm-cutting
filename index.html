@@ -4,28 +4,15 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <meta name="theme-color" content="#0ea5e9"/>
-  <title>레일 절단 · 작업 요청서 v9.13</title>
+  <title>레일 절단 최적화 v10.0</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <style>
     *{box-sizing:border-box;margin:0;padding:0;}
     body{background:#f0f9ff;-webkit-text-size-adjust:100%;}
     button{cursor:pointer;font-family:inherit;}
     textarea:focus,input:focus{border-color:#0ea5e9!important;}
-    #pages{position:fixed;left:-10000px;top:0;}
-    #pages .a4{margin-bottom:20px;}
-    @page{size:A4;margin:0;}
-    @media print{
-      body{background:white;}
-      .app,#pw-screen{display:none!important;}
-      #pages{position:static;left:0;}
-      #pages .a4{margin:0;page-break-after:always;break-after:page;}
-      #pages .a4:last-child{page-break-after:auto;break-after:auto;}
-      *{-webkit-print-color-adjust:exact;print-color-adjust:exact;}
-    }
     #pw-screen{position:fixed;inset:0;background:linear-gradient(160deg,#e0f2fe,#bae6fd);display:flex;align-items:center;justify-content:center;z-index:9999;}
     #pw-screen.hidden{display:none;}
     .pw-box{background:white;border-radius:16px;padding:32px 28px;text-align:center;box-shadow:0 10px 30px rgba(3,105,161,.18);width:300px;font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif;}
@@ -40,7 +27,7 @@
 <body>
   <div id="pw-screen">
     <div class="pw-box">
-      <div class="pw-title">레일 절단 · 작업 요청서</div>
+      <div class="pw-title">레일 절단 최적화</div>
       <div class="pw-sub">태광베어링 | 비밀번호를 입력하세요</div>
       <input id="pw-input" class="pw-input" type="password" inputmode="numeric" maxlength="20" onkeydown="if(event.key==='Enter')checkPw()"/>
       <button class="pw-btn" onclick="checkPw()">확인</button>
@@ -142,18 +129,6 @@ function norm(s) {
   return String(s).toUpperCase()
     .replace(/（/g, '(').replace(/）/g, ')').replace(/：/g, ':')
     .replace(/／/g, '/').replace(/[×＊]/g, 'X').replace(/\t/g, ' ');
-}
-
-// 이미지 인식 결과 보정: 표 테두리 문자 제거, 흔한 오인식(5↔S, O↔0, I↔1) 수정
-function ocrFix(line) {
-  let t = norm(line).replace(/[|\[\]{}_~`'"‘’“”]/g, ' ').replace(/\s{2,}/g, ' ').trim();
-  t = t.replace(/\b[5S]H[5S](?=\s?[0-9OI])/g, 'SHS').replace(/\bH[5S]R(?=\s?[0-9OI])/g, 'HSR')
-       .replace(/\b[5S]R[5S](?=\s?[0-9OI])/g, 'SRS').replace(/\b[5S][5S]R(?=\s?[0-9OI])/g, 'SSR');
-  t = t.replace(/(HSR|SSR|SHS|SRS|SR)(\s?)([0-9OI]{1,2})(?=[A-Z+\s])/g, (m, a, b, c) => a + b + c.replace(/O/g, '0').replace(/I/g, '1'));
-  return t;
-}
-function ocrModelLines(text) {
-  return text.split('\n').map(ocrFix).filter(l => MODEL_RE.test(l));
 }
 
 const MODEL_RE = /(HSR|SSR|SHS|SRS|SR)\s?(\d{1,2})([A-Z][A-Z0-9]*)?/;
@@ -476,53 +451,15 @@ function rawCountText(rc) {
   return Object.entries(rc).map(([L, c]) => `원장 ${L}L×${c}`).join(', ');
 }
 
-if (typeof module !== 'undefined') module.exports = { blockPerRail, railNotes, splitModel, modelNotes, ocrFix, ocrModelLines, recG, parseOrderLine, checkItem, parseStockLine, buildPlan, planSpec, specInfo, symG, rawG, fmt, badLimit };
+if (typeof module !== 'undefined') module.exports = { blockPerRail, railNotes, splitModel, modelNotes, recG, parseOrderLine, checkItem, parseStockLine, buildPlan, planSpec, specInfo, symG, rawG, fmt, badLimit };
 
   </script>
   <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useLayoutEffect } = React;
 
 const PALETTE = ['#0284c7','#dc2626','#7c3aed','#059669','#d97706','#db2777','#0891b2','#4f46e5','#65a30d','#ea580c','#0f766e','#9333ea'];
-const todayISO = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
-const ymd = iso => iso ? iso.slice(2).replace(/-/g, '.') : '';
-const uid = () => Math.random().toString(36).slice(2, 8);
-const safeName = s => String(s || '').replace(/[^0-9A-Za-z가-힣ㄱ-ㅎㅏ-ㅣ _.\-]/g, '').trim();
 const itemText = it => `${it.model}+${fmt(it.len)}L${it.railSuf || (it.T ? 'T' : '')}(G:${it.fG != null ? fmt(it.fG) : '?'}/${it.bG != null ? fmt(it.bG) : '?'})`;
 
-const STEPS = ['절단 레일 확인', '절단', '면취', '외주가공 출고', '외주가공 입고', '조립', '포장', '출하', '잔여 재고 입출'];
-const REC_KEY = 'lmcut9_records';
-const loadRecords = () => { try { const r = JSON.parse(localStorage.getItem(REC_KEY) || '[]'); return Array.isArray(r) ? r : []; } catch (e) { return []; } };
-const storeRecords = r => { try { localStorage.setItem(REC_KEY, JSON.stringify(r)); return true; } catch (e) { alert('저장 공간이 부족합니다. 이력을 엑셀/백업 파일로 내보낸 뒤 오래된 이력을 지워 주세요.'); return false; } };
-const nextNo = (recs, iso) => {
-  const p = (iso || todayISO()).replace(/-/g, '').slice(2) + '-';
-  const n = recs.filter(r => (r.no || '').startsWith(p)).map(r => parseInt(r.no.slice(p.length)) || 0);
-  return p + String((n.length ? Math.max(...n) : 0) + 1).padStart(2, '0');
-};
-const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
-const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
-const SYNC_LS = 'lmcut9_sync', PEND_LS = 'lmcut9_pending', PULL_LS = 'lmcut9_lastpull';
-const SYNC_KEY = typeof PW_HASH !== 'undefined' ? PW_HASH : '';
-const hhmm = () => new Date().toTimeString().slice(0, 5);
-const live = r => !r.deleted;
-// 작업자용 연결 링크(#s=...)로 열면 공유 주소 저장
-(() => { const m = location.hash.match(/[#&]s=([^&]+)/); if (m) { try { lsSet(SYNC_LS, atob(decodeURIComponent(m[1]))); lsSet(PULL_LS, '0'); } catch (e) {} history.replaceState(null, '', location.pathname); } })();
-const stepDone = st => !!(st && st.date);
-function recStatus(r) {
-  const pg = r.progress || {};
-  if (stepDone(pg['출하']) || r.doneDate) return 'done';
-  if (r.info?.dueDate && r.info.dueDate < todayISO()) return 'late';
-  if (!STEPS.some(s => stepDone(pg[s]))) return 'wait';
-  return 'doing';
-}
-const REC_ST = { wait: ['#f1f5f9', '#475569', '대기'], doing: ['#e0f2fe', '#0369a1', '진행중'], late: ['#fee2e2', '#b91c1c', '납기지남'], done: ['#dcfce7', '#166534', '완료'] };
-const dday = iso => { if (!iso) return ''; const d = Math.round((new Date(iso) - new Date(todayISO())) / 86400000); return d === 0 ? 'D-day' : d > 0 ? `D-${d}` : `D+${-d}`; };
-let xlsxLoading = null;
-const loadXlsx = () => window.XLSX ? Promise.resolve() : (xlsxLoading = xlsxLoading || new Promise((res, rej) => {
-  const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
-  sc.onload = res; sc.onerror = () => { xlsxLoading = null; rej(new Error('엑셀 라이브러리를 불러오지 못했습니다')); }; document.head.appendChild(sc);
-}));
-
-const EMPTY_INFO = { customer: '', requester: '', orderDate: todayISO(), dueDate: '', orderNote: '', clientNote: '' };
 const SAMPLE = 'SHS25LC2SS+625L(G:20/5) 1EA\nSHS25LC2SS+1080L(G:20/40) 1EA\nSHS25LC2SS+1190L(G:20/30) 1EA';
 
 const C = { sky: '#0ea5e9', skyD: '#0369a1', skyL: '#e0f2fe', bg: '#f0f9ff', ink: '#0f172a', sub: '#64748b', line: '#cfe8f7' };
@@ -571,8 +508,8 @@ function CheckRow({ it, first, color, same }) {
   );
 }
 
-function BarDiagram({ bar, colorOf, print }) {
-  const H = print ? 30 : 34;
+function BarDiagram({ bar, colorOf }) {
+  const H = 34;
   const segAll = [
     ...bar.pieces.map(p => ({ s: p.start, e: p.end, kind: 'piece', p })),
     ...bar.segs,
@@ -589,7 +526,7 @@ function BarDiagram({ bar, colorOf, print }) {
         return (
           <div key={i} style={{ position: 'absolute', left: left + '%', width: w + '%', top: 0, bottom: 0, background: bg,
             borderRight: '1.5px solid #0f172a', display: 'flex', alignItems: 'center', justifyContent: 'center',
-            color: fg, fontSize: print ? 11 : 12, fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden' }}>
+            color: fg, fontSize: 12, fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden' }}>
             {w > 6 ? txt : ''}
           </div>
         );
@@ -612,774 +549,15 @@ function cutSteps(bar) {
   return { steps, cuts };
 }
 
-// ── 여러 장 나누기: 규격별로 묶고, 한 장 최대 PER_PAGE줄 ──
-const PER_PAGE = 8;
-function paginate(items, mode) {
-  const groups = [];
-  items.forEach(it => {
-    const k = it.spec ? it.spec.key : '?';
-    const g = groups.find(x => x.k === k);
-    g ? g.items.push(it) : groups.push({ k, items: [it] });
-  });
-  const flat = groups.flatMap(g => g.items);
-  if (mode === 'one' || !flat.length) return [flat];
-  const chunks = g => { const out = []; for (let i = 0; i < g.items.length; i += PER_PAGE) out.push(g.items.slice(i, i + PER_PAGE)); return out; };
-  if (mode === 'spec') return groups.flatMap(chunks);
-  // 자동: 규격 묶음을 쪼개지 않고 한 장에 PER_PAGE줄까지 채움
-  const pages = [];
-  let cur = [];
-  groups.forEach(g => {
-    if (g.items.length > PER_PAGE) { if (cur.length) { pages.push(cur); cur = []; } pages.push(...chunks(g)); return; }
-    if (cur.length + g.items.length > PER_PAGE) { pages.push(cur); cur = []; }
-    cur = cur.concat(g.items);
-  });
-  if (cur.length) pages.push(cur);
-  return pages;
-}
-// 진행현황 비고를 그 장에 있는 규격 것만 남김 (규격 없는 줄은 첫 장에)
-function filterNote(text, keys, first) {
-  if (!text) return '';
-  const SPEC_HEAD = /^(?:HSR|SR|SHS|SRS)\d+W?[:\-]/;
-  return text.split('\n').map(line => {
-    const m = line.match(/^(입고|출고) (.*)$/);
-    if (m) { const es = m[2].split(', ').filter(e => keys.some(k => e.startsWith(k + '-'))); return es.length ? `${m[1]} ${es.join(', ')}` : ''; }
-    if (SPEC_HEAD.test(line)) return keys.some(k => line.startsWith(k + ':') || line.startsWith(k + '-')) ? line : '';
-    return first ? line : '';   // 규격 없는 줄(직접 쓴 메모)은 첫 장에
-  }).filter(Boolean).join('\n');
-}
-
-// 진행현황 비고가 칸을 넘지 않게: 길면 앞부분만 + '외 n건'
-function shortNote(text, max = 150) {
-  if (!text || text.length <= max) return text || '';
-  const out = []; let used = 0, hidden = 0;
-  text.split('\n').forEach(line => {
-    const m = line.match(/^(입고|출고) (.*)$/);
-    const parts = m ? m[2].split(', ') : [line];
-    const keep = [];
-    parts.forEach(p => { if (used + p.length + 2 <= max) { keep.push(p); used += p.length + 2; } else hidden++; });
-    if (keep.length) out.push(m ? `${m[1]} ${keep.join(', ')}` : keep.join(', '));
-  });
-  return out.join('\n') + (hidden ? `\n외 ${hidden}건 — 앱 절단 계획 참조` : '');
-}
-
-// ── 발주내역: 형번 특이사항 강조 + 칸에 맞게 자동 축소 ──
-const EMPH = { base: 0.82, seal: 0.82, count: 1.5, pre: 1.5, ext: 1.5 };
-function OrderList({ items, scale, emph, availW, availH }) {
-  const n = items.length;
-  const S = (n <= 3 ? 21 : n <= 6 ? 18 : n <= 10 ? 15 : 12) * (scale || 1);
-  const ref = useRef(null);
-  const [fit, setFit] = useState(1);
-  const [colW, setColW] = useState(0);
-  useLayoutEffect(() => {
-    const el = ref.current; if (!el) return;
-    // 규격 칸 폭 = 가장 긴 규격 (수량 열을 세로로 맞추기 위해)
-    let mw = 0; el.querySelectorAll('.mlin').forEach(x => { mw = Math.max(mw, x.offsetWidth); });
-    if (mw && Math.abs(mw - colW) > 0.5) { setColW(mw); return; }
-    const w = el.scrollWidth, h = el.scrollHeight;
-    if (!w || !h) return;
-    const want = Math.max(0.35, Math.min(1, fit * Math.min(availW / w, availH / h)));
-    if (want < fit - 0.01 || (fit < 1 && want > fit + 0.04)) setFit(want);
-  });
-  const z = S * fit;
-  // 규격·수량·설명을 한 줄(같은 칸) 안에 → 인쇄/PDF 어디서나 글자 기준선이 맞음
-  const lineS = { whiteSpace: 'nowrap', fontSize: z, lineHeight: 1.25, padding: `${z * 0.15}px 0 0`, textAlign: 'left' };
-  return (
-    <div ref={ref} style={{ display: 'inline-block', textAlign: 'left', fontFamily: 'Arial,"Malgun Gothic",sans-serif' }}>
-      {items.map((it, i) => {
-        const gap = i > 0 && (it.spec?.key || '?') !== (items[i - 1].spec?.key || '?');
-        const gapDiv = gap && <div style={{ height: z * 0.9 }} />;
-        if (it.plain != null) return (
-          <React.Fragment key={i}>{gapDiv}
-            <div style={{ ...lineS, fontSize: z * 1.05, fontWeight: 800 }}>{it.plain}</div>
-          </React.Fragment>
-        );
-        const segs = splitModel(it.model);
-        const notes = emph ? modelNotes(segs, it.railSuf) : [];
-        const inline = n > 6; // 줄이 많으면 설명을 같은 줄 끝에
-        return (
-          <React.Fragment key={i}>
-            {gapDiv}
-            <div style={lineS}>
-              <span style={{ display: 'inline-block', minWidth: colW }}>
-                <span className="mlin" style={{ display: 'inline-block' }}>
-                  {segs.map((s, j) => {
-                    const k = emph ? EMPH[s.k] : 1;
-                    return <span key={j} style={{ fontSize: z * k, fontWeight: k > 1 ? 900 : 500, textDecoration: emph && s.k === 'ext' ? 'underline' : 'none' }}>{s.t}</span>;
-                  })}
-                  <span style={{ fontSize: z * (emph ? 1.05 : 1), fontWeight: emph ? 800 : 500 }}>
-                    +{fmt(it.len)}L{(it.railSuf || (it.T ? 'T' : '')).split('').map((ch, ci) => ch === 'M'
-                      ? <span key={ci}>{ch}</span>
-                      : <span key={ci} style={{ fontSize: z * (emph ? 1.5 : 1.05), fontWeight: emph ? 900 : 'inherit', textDecoration: emph ? 'underline' : 'none' }}>{ch}</span>)}(G:{it.fG != null ? fmt(it.fG) : '?'}/{it.bG != null ? fmt(it.bG) : '?'})
-                  </span>
-                </span>
-              </span>
-              <span style={{ paddingLeft: z * 2, fontSize: z * (emph ? 1.2 : 1), fontWeight: emph ? 900 : 500 }}>{it.qty || '?'}EA</span>
-              {inline && notes.length > 0 && <span style={{ paddingLeft: z, fontSize: z * 0.62, fontWeight: 700 }}>◀ {notes.join(' · ')}</span>}
-              {it.memo && <span style={{ paddingLeft: z, fontSize: z * (inline ? 0.62 : 0.8), fontWeight: 800 }}>{it.memo}</span>}
-            </div>
-            {!inline && notes.length > 0 && <div style={{ ...lineS, fontSize: z * 0.58, fontWeight: 700, padding: `0 0 ${z * 0.25}px` }}>▲ {notes.join(' · ')}</div>}
-          </React.Fragment>
-        );
-      })}
-    </div>
-  );
-}
-
-// ── A4 1쪽: 작업 요청서 (사내 양식) ──
-const B = '1.5px solid #000';
-function FormPage({ info, items, notes, docNo, progress, pcfg, pageNo, pageTotal }) {
-  const cfg = { list: 1, note: 1, emph: true, noteAlign: 'center', ...(pcfg || {}) };
-  const pg = progress || {};
-  const td = (ex = {}) => ({ border: B, padding: '4px 8px', fontSize: 15, textAlign: 'center', verticalAlign: 'middle', ...ex });
-  const listItems = items.filter(i => i.kind === 'item' || i.plain != null);
-  const rows = STEPS;
-  return (
-    <div className="a4" style={{ width: 794, height: 1123, background: 'white', padding: '34px 46px 20px', color: '#000',
-      fontFamily: '"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif', boxSizing: 'border-box', overflow: 'hidden' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <div style={{ width: 380 }}>
-          <div style={{ border: '2px solid #000', boxShadow: '3px 3px 0 #000', height: 84, display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: 30, fontWeight: 900, letterSpacing: 4 }}>작업 요청서</div>
-          <div style={{ fontSize: 14, marginTop: 18, letterSpacing: 1, display: 'flex', justifyContent: 'space-between' }}>
-            <span>아래와 같이 작업지시서를 제출합니다.</span>
-            {docNo && <span style={{ fontSize: 12, letterSpacing: 0, fontFamily: 'Arial,sans-serif' }}>No. {docNo}{pageTotal > 1 && <b style={{ fontSize: 15, marginLeft: 6 }}>({pageNo}/{pageTotal}장)</b>}</span>}
-          </div>
-        </div>
-        <table style={{ borderCollapse: 'collapse', width: 300, border: '2px solid #000' }}>
-          <tbody>
-            <tr>
-              <td rowSpan={3} style={td({ width: 74, fontSize: 13 })}>결재</td>
-              {['작업자', '담당자', '검수자'].map(t => <td key={t} style={td({ fontSize: 12, height: 22, padding: 2 })}>{t}</td>)}
-            </tr>
-            <tr>{[0, 1, 2].map(i => <td key={i} style={td({ height: 52 })} />)}</tr>
-            <tr>{[0, 1, 2].map(i => <td key={i} style={td({ height: 22 })} />)}</tr>
-            <tr><td style={td({ fontSize: 11, height: 24, padding: 2, whiteSpace: 'nowrap' })}>최종 완료일</td><td colSpan={3} style={td({ height: 24 })} /></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <table style={{ borderCollapse: 'collapse', width: '100%', marginTop: 14, border: '2px solid #000', tableLayout: 'fixed' }}>
-        <colgroup><col style={{ width: '24%' }} /><col style={{ width: '33%' }} /><col style={{ width: '17%' }} /><col style={{ width: '26%' }} /></colgroup>
-        <tbody>
-          <tr style={{ height: 42 }}><td style={td()}>발주처명</td><td style={td({ fontWeight: 700 })}>{info.customer}</td><td style={td()}>작업 요청인</td><td style={td({ fontWeight: 700 })}>{info.requester}</td></tr>
-          <tr style={{ height: 42 }}><td style={td()}>발주 일자</td><td style={td()}>{ymd(info.orderDate)}</td><td style={td()}>요청 납기</td><td style={td({ fontWeight: 700 })}>{ymd(info.dueDate)}</td></tr>
-          <tr style={{ height: 62 }}><td style={td()}>발주 비고</td><td colSpan={3} style={td({ textAlign: cfg.noteAlign, fontSize: Math.round(20 * cfg.note), fontWeight: 800, whiteSpace: 'pre-wrap', lineHeight: 1.25, padding: '4px 12px' })}>{info.orderNote}</td></tr>
-        </tbody>
-      </table>
-
-      <table style={{ borderCollapse: 'collapse', width: '100%', border: '2px solid #000', borderTop: 'none', tableLayout: 'fixed' }}>
-        <colgroup><col style={{ width: '75%' }} /><col style={{ width: '25%' }} /></colgroup>
-        <tbody>
-          <tr style={{ height: 28 }}><td style={td({ fontSize: 14 })}>발주내역</td><td style={td({ fontSize: 13 })}>비고(의뢰자 요청사항)</td></tr>
-          <tr style={{ height: 286 }}>
-            <td style={td({ verticalAlign: 'middle', padding: '8px 14px' })}>
-              <OrderList items={listItems} scale={cfg.list} emph={cfg.emph} availW={490} availH={266} />
-            </td>
-            <td style={td({ verticalAlign: 'top', textAlign: 'left', fontSize: 16, fontWeight: 700, whiteSpace: 'pre-wrap', padding: 8, lineHeight: 1.35 })}>{info.clientNote}</td>
-          </tr>
-        </tbody>
-      </table>
-
-      <table style={{ borderCollapse: 'collapse', width: '100%', border: '2px solid #000', borderTop: 'none', tableLayout: 'fixed' }}>
-        <colgroup><col style={{ width: '27%' }} /><col style={{ width: '28%' }} /><col style={{ width: '14%' }} /><col style={{ width: '31%' }} /></colgroup>
-        <tbody>
-          <tr style={{ height: 26 }}><td colSpan={4} style={td({ letterSpacing: 6 })}>진 행 현 황</td></tr>
-          <tr style={{ height: 26 }}>{['작업 내용', '작업 일자', '작업 담당자', '비 고'].map(t => <td key={t} style={td({ fontSize: 14 })}>{t}</td>)}</tr>
-          {rows.map(r => {
-            const st = pg[r] || {};
-            const autoNote = r === '절단 레일 확인' ? notes.cut : r === '잔여 재고 입출' ? notes.stock : '';
-            const note = [st.skip ? '해당없음' : '', st.note || '', shortNote(autoNote)].filter(Boolean).join('\n');
-            return (
-              <tr key={r} style={{ height: 41 }}>
-                <td style={td({ fontSize: 14 })}>{r}</td><td style={td({ fontSize: 14 })}>{ymd(st.date)}</td><td style={td({ fontSize: 14 })}>{st.worker || ''}</td>
-                <td style={td({ fontSize: note.length > 60 ? 8.5 : 10, textAlign: 'left', lineHeight: 1.25, padding: '2px 5px', whiteSpace: 'pre-wrap', wordBreak: 'break-all' })}>{note}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-// ── A4 2쪽: 절단 계획서 ──
-function PlanPage({ info, plans, colorOf, outItems }) {
-  return (
-    <div className="a4 a4-plan" style={{ width: 794, minHeight: 1123, background: 'white', padding: '40px 46px 30px', color: '#000',
-      fontFamily: '"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif', boxSizing: 'border-box' }}>
-      <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', borderBottom: '3px solid #000', paddingBottom: 6, marginBottom: 12 }}>
-        <div style={{ fontSize: 24, fontWeight: 900, letterSpacing: 2 }}>절단 계획서 <span style={{ fontSize: 13, fontWeight: 600 }}>(작업 요청서 첨부)</span></div>
-        <div style={{ fontSize: 13, textAlign: 'right' }}>발주처 <b>{info.customer || '-'}</b> · 요청 납기 <b>{ymd(info.dueDate) || '-'}</b></div>
-      </div>
-      {plans.map(pl => (
-        <div key={pl.spec.key} style={{ marginBottom: 16, pageBreakInside: 'avoid' }}>
-          <div style={{ fontSize: 16, fontWeight: 900, background: '#e5e7eb', padding: '5px 10px', border: B, display: 'flex', justifyContent: 'space-between' }}>
-            <span>{pl.spec.key} <span style={{ fontSize: 12, fontWeight: 600 }}>피치 {pl.spec.pitch}</span></span>
-            <span style={{ fontSize: 13 }}>{[rawCountText(pl.rawCount), pl.stockUsed.length ? `자투리 ${pl.stockUsed.length}개` : ''].filter(Boolean).join(' · ')}</span>
-          </div>
-          {pl.bars.map((bar, bi) => {
-            const { steps, cuts } = cutSteps(bar);
-            return (
-              <div key={bi} style={{ border: B, borderTop: 'none', padding: '8px 10px' }}>
-                <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 5 }}>
-                  #{bi + 1} {bar.src === 'raw' ? `원장 ${bar.L}L (G${fmt(bar.f)}/${fmt(bar.b)})` : `자투리 ${bar.label}`}
-                </div>
-                <BarDiagram bar={bar} colorOf={colorOf} print />
-                <div style={{ fontSize: 13, marginTop: 6, lineHeight: 1.6 }}>
-                  {steps.map((s, i) => (
-                    <span key={i} style={{ marginRight: 12, fontWeight: s.t === 'piece' ? 800 : 500, color: s.t === 'bad' ? '#b91c1c' : '#000' }}>
-                      {'①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮'[i] || `(${i + 1})`} {s.text}
-                    </span>
-                  ))}
-                </div>
-                {cuts.length > 0 && <div style={{ fontSize: 11, color: '#444', marginTop: 2 }}>절단 위치(앞끝 기준, 날 두께 제외): {cuts.join(' / ')} mm</div>}
-              </div>
-            );
-          })}
-          {pl.failed.length > 0 && <div style={{ border: B, borderTop: 'none', padding: 8, fontSize: 13, color: '#b91c1c', fontWeight: 700 }}>
-            배치 불가: {pl.failed.map(f => `${fmt(f.len)}L(${fmt(f.fG)}/${fmt(f.bG)})`).join(', ')} — 수동 확인
-          </div>}
-        </div>
-      ))}
-      {outItems.length > 0 && (
-        <div style={{ border: B, padding: 8, fontSize: 13 }}>
-          <b>계획 제외 품목</b>
-          {outItems.map((it, i) => <div key={i}>· {itemText(it)} {it.qty}EA — {it.msg}</div>)}
-        </div>
-      )}
-      <div style={{ fontSize: 11, color: '#444', marginTop: 10, lineHeight: 1.5 }}>
-        ※ G값은 요청값보다 0.5mm 내외 짧게 절단, 절단 후 면취. 잔여 표기는 공칭값이며 날 두께(1~1.5mm)만큼 앞G가 짧을 수 있으니 실물 확인.
-      </div>
-    </div>
-  );
-}
-
-// ── 화면 맞춤 미리보기 ──
-function Scaled({ children, h = 1123 }) {
-  const ref = useRef(null);
-  const [w, setW] = useState(360);
-  useEffect(() => {
-    if (!ref.current) return;
-    const ro = new ResizeObserver(e => setW(e[0].contentRect.width));
-    ro.observe(ref.current);
-    return () => ro.disconnect();
-  }, []);
-  const s = w / 794;
-  return (
-    <div ref={ref} style={{ width: '100%', height: h * s, overflow: 'hidden', border: `1px solid ${C.line}`, borderRadius: 6, marginBottom: 10 }}>
-      <div style={{ width: 794, transform: `scale(${s})`, transformOrigin: 'top left' }}>{children}</div>
-    </div>
-  );
-}
-
-// ── 이미지 글자 인식 (Tesseract, 브라우저 안에서 처리) ──
-const TESS_VER = '5.1.1';
-let tessLoading = null, tessWorker = null;
-function loadTess() {
-  if (window.Tesseract) return Promise.resolve();
-  if (!tessLoading) tessLoading = new Promise((res, rej) => {
-    const sc = document.createElement('script');
-    sc.src = `https://cdn.jsdelivr.net/npm/tesseract.js@${TESS_VER}/dist/tesseract.min.js`;
-    sc.onload = res; sc.onerror = () => { tessLoading = null; rej(new Error('인식 엔진을 불러오지 못했습니다 (인터넷 연결 확인)')); };
-    document.head.appendChild(sc);
-  });
-  return tessLoading;
-}
-let ocrProgress = () => {};
-async function getWorker() {
-  await loadTess();
-  if (!tessWorker) tessWorker = await Tesseract.createWorker('eng', 1, {
-    workerPath: `https://cdn.jsdelivr.net/npm/tesseract.js@${TESS_VER}/dist/worker.min.js`,
-    corePath: `https://cdn.jsdelivr.net/npm/tesseract.js-core@${TESS_VER}`,
-    langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int',
-    logger: m => ocrProgress(m),
-  });
-  return tessWorker;
-}
-function fileToImg(file) {
-  return new Promise((res, rej) => {
-    const url = URL.createObjectURL(file);
-    const im = new Image();
-    im.onload = () => res({ im, url });
-    im.onerror = () => rej(new Error('이미지를 열 수 없습니다'));
-    im.src = url;
-  });
-}
-// 표 테두리 제거: 가로로 폭 20% 이상, 세로로 높이 12%(최소 60px) 이상 이어진 검은 선을 지움
-function removeLines(px, W, H) {
-  const blk = new Uint8Array(W * H);
-  for (let i = 0; i < W * H; i++) blk[i] = px[i * 4] < 128 ? 1 : 0;
-  const clear = i => { px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = 255; };
-  const hmin = Math.floor(W * 0.2), vmin = Math.max(60, Math.floor(H * 0.12));
-  for (let y = 0; y < H; y++) {
-    let x = 0;
-    while (x < W) {
-      if (blk[y * W + x]) { const s = x; while (x < W && blk[y * W + x]) x++; if (x - s >= hmin) for (let k = s; k < x; k++) clear(y * W + k); }
-      else x++;
-    }
-  }
-  for (let x = 0; x < W; x++) {
-    let y = 0;
-    while (y < H) {
-      if (blk[y * W + x]) { const s = y; while (y < H && blk[y * W + x]) y++; if (y - s >= vmin) for (let k = s; k < y; k++) clear(k * W + x); }
-      else y++;
-    }
-  }
-}
-// 확대 + 흑백 (+ Otsu 이진화 + 표 테두리 제거)
-function prepCanvas(im, binarize) {
-  const w = im.naturalWidth, h = im.naturalHeight;
-  let s = Math.min(3, Math.max(1, 2200 / w));
-  if (w * s > 3500) s = 3500 / w;
-  const cv = document.createElement('canvas');
-  cv.width = Math.round(w * s); cv.height = Math.round(h * s);
-  const ctx = cv.getContext('2d');
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(im, 0, 0, cv.width, cv.height);
-  const d = ctx.getImageData(0, 0, cv.width, cv.height), px = d.data;
-  const hist = new Array(256).fill(0);
-  for (let i = 0; i < px.length; i += 4) { const g = (px[i] * 299 + px[i + 1] * 587 + px[i + 2] * 114) / 1000 | 0; px[i] = px[i + 1] = px[i + 2] = g; hist[g]++; }
-  if (binarize) {
-    const total = px.length / 4; let sum = 0; for (let i = 0; i < 256; i++) sum += i * hist[i];
-    let sB = 0, wB = 0, best = 0, th = 160;
-    for (let t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; const wF = total - wB; if (!wF) break; sB += t * hist[t];
-      const mB = sB / wB, mF = (sum - sB) / wF, v = wB * wF * (mB - mF) * (mB - mF); if (v > best) { best = v; th = t; } }
-    for (let i = 0; i < px.length; i += 4) { const v = px[i] > th ? 255 : 0; px[i] = px[i + 1] = px[i + 2] = v; }
-    removeLines(px, cv.width, cv.height);
-  }
-  ctx.putImageData(d, 0, 0);
-  return cv;
-}
-// 표 칸 찾기: 가로·세로 괘선으로 행과 칸을 나눔 (괘선이 없으면 빈 배열)
-function findGrid(im) {
-  const W = im.naturalWidth, H = im.naturalHeight;
-  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-  const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, W, H); cx.drawImage(im, 0, 0);
-  const d = cx.getImageData(0, 0, W, H).data;
-  const g = new Uint8Array(W * H);
-  for (let i = 0; i < W * H; i++) g[i] = (d[i * 4] * 299 + d[i * 4 + 1] * 587 + d[i * 4 + 2] * 114) / 1000 | 0;
-  const dark = (x, y) => g[y * W + x] < 150;
-  const ys = [];
-  for (let y = 0; y < H; y++) {
-    let run = 0, mx = 0;
-    for (let x = 0; x < W; x++) { run = dark(x, y) ? run + 1 : 0; if (run > mx) mx = run; }
-    if (mx >= W * 0.35) ys.push(y);
-  }
-  const bands = v => { const o = []; v.forEach(k => { const l = o[o.length - 1]; if (l && k - l[1] <= 1) l[1] = k; else o.push([k, k]); }); return o; };
-  const hb = bands(ys), rows = [];
-  if (hb.length && hb[0][0] > 9) hb.unshift([-1, -1]);
-  for (let i = 0; i < hb.length; i++) {
-    const y0 = hb[i][1] + 1, y1 = (i + 1 < hb.length ? hb[i + 1][0] : H) - 1, h = y1 - y0 + 1;
-    if (h < 9 || h > 150) continue;
-    const xs = [];
-    for (let x = 0; x < W; x++) { let n = 0; for (let y = y0; y <= y1; y++) if (dark(x, y)) n++; if (n >= h * 0.95) xs.push(x); }
-    const vb = bands(xs); if (!vb.length) continue;
-    const edge = [[-1, -1], ...vb, [W, W]], cells = [];
-    for (let j = 0; j + 1 < edge.length; j++) { const x0 = edge[j][1] + 1, x1 = edge[j + 1][0] - 1; if (x1 - x0 >= 12) cells.push([x0, x1]); }
-    rows.push({ y0, y1, cells });
-  }
-  return { rows, g, W };
-}
-// 칸 하나를 크게 잘라 냄 (여백 추가, 배경색은 흰색으로)
-function cellCanvas(im, x0, y0, x1, y1, px, smooth, ink) {
-  const w = x1 - x0 + 1, h = y1 - y0 + 1, s = Math.max(1.5, Math.min(8, (px || 90) / h)), pad = 24;
-  const cv = document.createElement('canvas');
-  cv.width = Math.round(w * s) + pad * 2; cv.height = Math.round(h * s) + pad * 2;
-  const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
-  cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = smooth || 'high'; cx.drawImage(im, x0, y0, w, h, pad, pad, w * s, h * s);
-  const d = cx.getImageData(0, 0, cv.width, cv.height), p = d.data; let bgv = 0; const hist = new Array(256).fill(0);
-  for (let y = pad; y < cv.height - pad; y++) for (let x = pad; x < cv.width - pad; x++) { const i = (y * cv.width + x) * 4; hist[(p[i] * 299 + p[i + 1] * 587 + p[i + 2] * 114) / 1000 | 0]++; }
-  hist.forEach((n, v) => { if (n > hist[bgv]) bgv = v; });
-  const lo = Math.min(ink || 0, 140), hi = Math.max(lo + 60, bgv);
-  for (let i = 0; i < p.length; i += 4) { const v = Math.max(0, Math.min(255, ((p[i] * 299 + p[i + 1] * 587 + p[i + 2] * 114) / 1000 - lo) * 255 / (hi - lo))); p[i] = p[i + 1] = p[i + 2] = v; }
-  cx.putImageData(d, 0, 0);
-  return cv;
-}
-// 형번 칸 보정: 자주 틀리는 SRS9 표기와 띄어쓰기
-function cellFix(t) {
-  return ocrFix(t).replace(/^([0-9]{1,2})[S5]R[S5]/, '$1SRS').replace(/^([Z])SRS/, '2SRS').replace(/^2[S5]?R[S5](?=[0-9OSG])/, '2SRS')
-    .replace(/(SRS)\s*[OSG0](?=W?[MN])/, '$1' + '9')
-    .replace(/(\d)[U0O]{2}(?=[+\-C])/, '$1UU').replace(/([A-Z]\d?)S5S?(?=[+\-C])/, '$1SS').replace(/(\d)\s+(?=\d+L)/g, '$1').replace(/(HSR|SSR|SHS|SRS|SR)\s+(?=\d)/, '$1').replace(/\s*\+\s*/g, '+').trim();
-}
-// 여러 번 읽은 결과 중 고르기: 규격으로 풀리는 것 + 피치가 맞는 것 + 많이 일치한 것
-const FORM_RE = /^\d{0,2}(HSR|SSR|SHS|SRS|SR)\d{1,2}[A-Z]{0,3}\d{0,2}(K?ZC?|K?ZUU|K?ZSS|QZ[A-Z]*|UU|SS|ZZ|DD|KK|HH)*(C[01])?[A-Z]{0,2}[+-]\d{2,4}L[A-Z]{0,3}\s*(\(\s*G?\s*[:=]?\s*\d+(\.\d+)?(\s*[,\/]\s*\d+(\.\d+)?)?\s*\))?$/;
-function lineScore(t) {
-  const p = parseOrderLine(t + ' - 1EA');
-  if (!p || p.kind !== 'item' || p.error) return 0;
-  const c = checkItem(p);
-  // G 표기 흔적이 있는데 괄호·숫자로 못 풀면 감점
-  const lostG = /[(G]\s*[=:]?\s*\d|\)$/.test(t.replace(MODEL_RE, '').replace(/^.*?L/, '')) && !p.gGiven;
-  return (FORM_RE.test(t) ? 3 : 0) + (c.status === 'err' ? -2 : c.status === 'warn' ? 0 : 1) - (lostG ? 2 : 0) + 1;
-}
-function voteSpec(list) {
-  // 소수점이 흐려 G7.5를 75로 읽은 경우: 피치가 안 맞고 7.5로는 맞을 때만 고침 (확실하지 않음으로 표시)
-  const dotFix = t => {
-    const f = t.replace(/(G\s*[=:]?\s*)(\d{1,2})[\s.]*5\)/, '$1$2.5)');
-    if (f === t) return t;
-    const st = x => { const q = parseOrderLine(x + ' - 1EA'); return q && q.kind === 'item' && !q.error ? checkItem(q).status : 'err'; };
-    return st(t.replace(/\s+/g, '')) !== 'ok' && st(f) === 'ok' ? f : t;
-  };
-  let dotted = false;
-  const m = {};
-  list.map(t => { const f = dotFix(t); if (f !== t && !/[\s.]5\)/.test(t)) dotted = true; return f; }).forEach(t => { const k = t.replace(/\s+/g, ''); (m[k] = m[k] || { t: k, n: 0 }).n++; });
-  const a = Object.values(m).map(o => ({ ...o, s: MODEL_RE.test(o.t) ? lineScore(o.t) : 0 })).sort((x, y) => (y.s - x.s) || (y.n - x.n));
-  const best = a[0]; if (!best) return { t: '', sure: false };
-  const same = a.filter(o => o.s === best.s);
-  return { t: best.t, sure: !(dotted && /\.5\)/.test(best.t)) && best.n >= 2 && best.s >= 4 && !same.slice(1).some(o => o.n >= best.n), all: a };
-}
-const SPEC_CELL = /[A-Z]{2,}\s?\d/;
-async function ocrGrid(im, w) {
-  const { rows, g, W } = findGrid(im);
-  if (rows.length < 1) return null;
-  const ink = (r, c) => { let mn = 255, mx = 0; for (let y = r.y0 + 1; y < r.y1; y++) for (let x = c[0] + 1; x < c[1]; x++) { const v = g[y * W + x]; if (v < mn) mn = v; if (v > mx) mx = v; } return mx - mn > 60; };
-  // 칸 안에서 글자가 있는 부분만 (배경색 기준)
-  const tight = (r, c) => {
-    const X0 = c[0] + 1, X1 = c[1] - 1, h = {}; let bg = 255, n = 0;
-    for (let y = r.y0 + 1; y < r.y1; y++) for (let x = X0; x <= X1; x++) { const v = g[y * W + x] >> 3; h[v] = (h[v] || 0) + 1; if (h[v] > n) { n = h[v]; bg = v << 3; } }
-    let a = 1e9, b = -1, t = 1e9, u = -1, mn = 255;
-    for (let y = r.y0 + 1; y < r.y1; y++) for (let x = X0 + 1; x < X1; x++) { const v = g[y * W + x]; if (v < bg - 55) { if (x < a) a = x; if (x > b) b = x; if (y < t) t = y; if (y > u) u = y; if (v < mn) mn = v; } }
-    if (b < 0) return [X0, r.y0, X1, r.y1, 0];
-    const p = Math.max(2, Math.round((u - t + 1) * 0.25));
-    return [Math.max(X0, a - p), Math.max(r.y0, t - p), Math.min(X1, b + p), Math.min(r.y1, u + p), mn];
-  };
-  const read = async (r, c, digits, px, sm, psm, crop) => {
-    const [a, t, b, u, mn] = crop ? tight(r, c) : [c[0] + 1, r.y0, c[1] - 1, r.y1, 0];
-    await w.setParameters({ tessedit_pageseg_mode: psm || '7', preserve_interword_spaces: '1', tessedit_char_whitelist: digits ? '0123456789' : '' });
-    return (await w.recognize(cellCanvas(im, a, t, b, u, px, sm, mn))).data.text.trim();
-  };
-  try {
-    // 규격 칸 찾기: 넓은 칸부터 읽어 형번이 나오는 칸을 기억
-    let col = null; const got = [], cand = [];
-    for (const r of rows) for (const c of r.cells) if (c[1] - c[0] > 60 && ink(r, c)) cand.push([r, c]);
-    for (const [r, c] of cand) {
-      if (got.some(o => o.r === r)) continue;
-      if (col && Math.abs(c[0] - col[0]) > 6) continue;
-      const t = cellFix(await read(r, c)); const hit = MODEL_RE.test(t) && /\d{2,}/.test(t);
-      if (hit) col = col || c;
-      if (hit || (col && SPEC_CELL.test(t))) got.push({ r, c, t });
-    }
-    if (!col) return null;
-    // 규격 칸보다 위쪽 행도 다시 확인 (부시류가 먼저 나오는 표)
-    for (const r of rows) { if (got.some(o => o.r === r)) continue; const c = r.cells.find(c => Math.abs(c[0] - col[0]) <= 6); if (c && ink(r, c)) got.push({ r, c, t: cellFix(await read(r, c)) }); }
-    got.sort((a, b) => a.r.y0 - b.r.y0);
-    for (let i = 0; i < got.length; i++) {
-      const o = got[i]; ocrProgress({ status: 'recognizing text', progress: (i + 1) / got.length });
-      if (!MODEL_RE.test(o.t)) continue;
-      const list = [o.t];
-      for (const [px, sm] of [[60, 'high'], [75, 'low'], [110, 'low'], [130, 'high'], [48, 'low']]) list.push(cellFix(await read(o.r, o.c, false, px, sm)));
-      const v = voteSpec(list); o.t = v.t; o.sure = v.sure; o.all = v.all;
-    }
-    // 수량 칸: 규격 오른쪽에서 숫자만 나오는 첫 칸
-    let qcol = null; const probe = got.filter(o => MODEL_RE.test(o.t));
-    const num = async (r, c) => {
-      const m = {}, add = n => { if (/^\d{1,4}$/.test(n) && Number(n) > 0) m[Number(n)] = (m[Number(n)] || 0) + 1; };
-      const plain = await read(r, c, false, 90, 'high', '7', true);
-      if (/[A-Z]{2,}/i.test(plain)) return '';
-      add(plain);
-      for (const [px, sm] of [[90, 'high'], [60, 'high'], [75, 'low'], [120, 'low']]) {
-        for (const crop of [true, false]) { add(await read(r, c, true, px, sm, '7', crop)); add(await read(r, c, false, px + 8, sm, '7', crop)); }
-      }
-      if (!Object.keys(m).length) for (const [px, sm] of [[60, 'high'], [90, 'low'], [120, 'high']]) add(await read(r, c, true, px, sm, '10', true));
-      const e = Object.entries(m).sort((x, y) => y[1] - x[1]);
-      if (window.__ocrDebug) (window.__q = window.__q || []).push(JSON.stringify(m));
-      num.n = e.length ? e[0][1] : 0;
-      num.sure = e.length > 0 && e[0][1] >= 5 && !(e[1] && e[1][1] * 2.2 > e[0][1]);
-      if (!e.length || (e[1] && e[1][1] * 1.3 > e[0][1])) return '';   // 갈리면 비워 두고 확인하게 함
-      return e[0][0];
-    };
-    for (const c of probe[0].r.cells.filter(c => c[0] > col[1])) {
-      let ok = 0, n = 0;
-      for (const o of probe.slice(0, 3)) { const cc = o.r.cells.find(x => Math.abs(x[0] - c[0]) <= 6); if (!cc || !ink(o.r, cc)) { n++; continue; } n++; if (await num(o.r, cc)) ok++; }
-      if (ok && ok >= n / 2) { qcol = c; break; }
-    }
-    for (const o of got) { const cc = qcol && o.r.cells.find(x => Math.abs(x[0] - qcol[0]) <= 6); num.sure = false; num.n = 0; o.q = cc && ink(o.r, cc) ? await num(o.r, cc) : ''; o.qs = num.sure; o.qn = num.n; }
-    const items = got.filter(o => MODEL_RE.test(o.t));
-    const rowsIn = got.filter(o => (o.q && o.qn >= 8 && /[A-Z]{2,}/.test(o.t)) || MODEL_RE.test(o.t) || SPEC_CELL.test(o.t));   // 머리글 제외
-    if (window.__ocrDebug) window.__ocrDebug(got.map(o => [o.t, o.q, o.sure, JSON.stringify(o.all)]));
-    return { unsure: items.map((o, i) => (!o.sure || !o.q || !o.qs) ? i + 1 : 0).filter(Boolean), lines: items.map(o => o.t + (o.q ? ` - ${o.q}EA` : '')), total: rowsIn.length, skipRows: rowsIn.map((o, i) => MODEL_RE.test(o.t) ? 0 : i + 1).filter(Boolean), text: got.map(o => o.t + ' | ' + o.q).join('\n') };
-  } finally { await w.setParameters({ tessedit_char_whitelist: '' }); }
-}
-async function ocrImage(file) {
-  const { im, url } = await fileToImg(file);
-  const w = await getWorker();
-  const grid = await ocrGrid(im, w);
-  if (grid && grid.lines.length) return { url, ...grid };
-  const run = async (cv, psm) => {
-    await w.setParameters({ tessedit_pageseg_mode: psm, preserve_interword_spaces: '1' });
-    const { data } = await w.recognize(cv);
-    return { text: data.text, lines: ocrModelLines(data.text) };
-  };
-  const clean = prepCanvas(im, true);
-  // 1차: 정리된 이미지로 두 방식 → 더 많이 읽은 쪽
-  const a1 = await run(clean, '3');
-  const a2 = await run(clean, '6');
-  let best = a2.lines.length > a1.lines.length ? a2 : a1;
-  // 못 찾으면: 흑백만 / 흩어진 글자 모드
-  if (!best.lines.length) { const b = await run(prepCanvas(im, false), '3'); if (b.lines.length) best = b; }
-  if (!best.lines.length) { const c = await run(clean, '11'); if (c.lines.length) best = c; }
-  return { url, lines: best.lines, text: best.text || a1.text };
-}
-
-// ── 이력 화면 ──
-function HistView({ records: allRecords, setRecords, onLoad, currentId, onDetachCurrent, flash, syncUrl, sync, pendN, onConnect, onSyncNow }) {
-  const records = allRecords.filter(live);
-  const [urlIn, setUrlIn] = useState('');
-  const [showConn, setShowConn] = useState(false);
-  const [q, setQ] = useState('');
-  const [flt, setFlt] = useState('open');
-  const [openId, setOpenId] = useState(null);
-  const [lastWorker, setLastWorker] = useState(() => { try { return localStorage.getItem('lmcut9_worker') || ''; } catch (e) { return ''; } });
-  const bkRef = useRef(null);
-
-  const qq = q.trim().toUpperCase();
-  const match = r => !qq || [r.no, r.info?.customer, r.info?.requester, r.orderText, r.sum].join(' ').toUpperCase().includes(qq);
-  const cnt = { all: 0, open: 0, late: 0, done: 0 };
-  records.forEach(r => { if (!match(r)) return; const s = recStatus(r); cnt.all++; if (s !== 'done') cnt.open++; if (s === 'late') cnt.late++; if (s === 'done') cnt.done++; });
-  const shown = records.filter(match).filter(r => { const s = recStatus(r); return flt === 'all' || (flt === 'open' && s !== 'done') || flt === s; });
-  if (flt === 'open') shown.sort((x, y) => (x.info?.dueDate || '9999').localeCompare(y.info?.dueDate || '9999'));
-
-  const setStep = (id, step, patch) => setRecords(prev => prev.map(r => r.id !== id ? r : {
-    ...r, progress: { ...(r.progress || {}), [step]: { ...((r.progress || {})[step] || {}), ...patch } },
-    updatedAt: new Date().toLocaleString('ko-KR', { hour12: false }), ts: Date.now() }), [id]);
-  const rememberWorker = w => { setLastWorker(w); try { localStorage.setItem('lmcut9_worker', w); } catch (e) {} };
-  const del = r => {
-    if (!window.confirm(`No. ${r.no} ${r.info?.customer || ''} 이력을 삭제할까요?`)) return;
-    setRecords(prev => prev.map(x => x.id === r.id ? { ...x, deleted: true, ts: Date.now() } : x), [r.id]);
-    if (r.id === currentId) onDetachCurrent();
-  };
-
-  const exportXlsx = async () => {
-    try { await loadXlsx(); } catch (e) { alert(e.message); return; }
-    const head = ['작업번호', '상태', '발주처', '작업 요청인', '발주 일자', '요청 납기', '형번', '길이(L)', '연결', '앞G', '뒤G', '수량', '원장·자투리 사용',
-      ...STEPS.flatMap(s => [s + ' 일자', s + ' 담당']), '잔여 재고(입고)', '비고(의뢰자)'];
-    const rows = [head];
-    shown.forEach(r => {
-      const pg = r.progress || {};
-      const stepCols = STEPS.flatMap(s => [pg[s]?.skip ? '해당없음' : ymd(pg[s]?.date), pg[s]?.worker || '']);
-      let lines = r.lines && r.lines.length ? r.lines : (r.orderText || '').split('\n').map(parseOrderLine).filter(x => x && x.kind === 'item').map(checkItem);
-      if (!lines.length) lines = [{ model: '', len: '', qty: '' }];
-      lines.forEach(l => rows.push([r.no, REC_ST[recStatus(r)][2], r.info?.customer || '', r.info?.requester || '', ymd(r.info?.orderDate), ymd(r.info?.dueDate),
-        l.model, l.len, l.T ? 'T' : '', l.fG ?? '', l.bG ?? '', l.qty, (r.notes?.cut || '').replace(/\n/g, ' / '),
-        ...stepCols, (r.remain || []).map(x => x.label + (x.bad ? '(악성)' : '')).join(', '), r.info?.clientNote || '']));
-    });
-    const st = [['작업번호', '발주처', '구분', '레일 표기', '길이(L)', '악성재고', '입출 일자']];
-    shown.forEach(r => {
-      const d = ymd(r.progress?.['잔여 재고 입출']?.date);
-      (r.remain || []).forEach(x => st.push([r.no, r.info?.customer || '', '입고', x.label, x.len, x.bad ? '악성' : '', d]));
-      (r.used || []).forEach(x => st.push([r.no, r.info?.customer || '', '출고(자투리 사용)', x, '', '', d]));
-    });
-    const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.aoa_to_sheet(rows);
-    ws['!cols'] = head.map((h, i) => ({ wch: i === 6 ? 22 : i === 12 ? 30 : i === 2 ? 14 : h.length > 6 ? 12 : 9 }));
-    ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length - 1, c: head.length - 1 } }) };
-    ws['!freeze'] = { xSplit: 0, ySplit: 1 };
-    XLSX.utils.book_append_sheet(wb, ws, '작업이력');
-    const ws2 = XLSX.utils.aoa_to_sheet(st); ws2['!cols'] = [{ wch: 11 }, { wch: 14 }, { wch: 16 }, { wch: 24 }, { wch: 8 }, { wch: 8 }, { wch: 10 }];
-    XLSX.utils.book_append_sheet(wb, ws2, '잔여재고 입출');
-    XLSX.writeFile(wb, `작업이력_${todayISO().replace(/-/g, '').slice(2)}.xlsx`);
-  };
-  const backup = () => {
-    const blob = new Blob([JSON.stringify({ app: 'lm-cutting', ver: 1, savedAt: new Date().toISOString(), records }, null, 1)], { type: 'application/json' });
-    const u = URL.createObjectURL(blob), el = document.createElement('a');
-    el.href = u; el.download = `작업이력_백업_${todayISO().replace(/-/g, '').slice(2)}.json`; el.click(); setTimeout(() => URL.revokeObjectURL(u), 2000);
-  };
-  const restore = async f => {
-    if (!f) return;
-    try {
-      const d = JSON.parse(await f.text());
-      const inc = Array.isArray(d) ? d : d.records;
-      if (!Array.isArray(inc)) throw new Error('형식이 맞지 않습니다');
-      let added = 0, upd = 0;
-      const ids = inc.filter(r => r && r.id).map(r => r.id);
-      setRecords(prev => {
-        const map = new Map(prev.map(r => [r.id, r]));
-        inc.forEach(r => { if (!r || !r.id) return; if (map.has(r.id)) upd++; else added++; map.set(r.id, { ...map.get(r.id), ...r, ts: Date.now() }); });
-        return [...map.values()].sort((x, y) => (y.no || '').localeCompare(x.no || ''));
-      }, ids);
-      setTimeout(() => flash(`백업 불러옴: 새로 ${added}건, 갱신 ${upd}건`), 50);
-    } catch (e) { alert('백업 파일을 읽지 못했습니다: ' + e.message); }
-  };
-
-  const fchip = (k, t, n) => (
-    <button key={k} onClick={() => setFlt(k)} style={{ border: flt === k ? `2px solid ${C.sky}` : `1.5px solid ${C.line}`, background: flt === k ? C.skyL : 'white',
-      color: flt === k ? C.skyD : C.sub, borderRadius: 20, padding: '5px 11px', fontSize: 13, fontWeight: 700 }}>{t} {n}</button>
-  );
-  const smallBtn = { background: 'white', color: C.skyD, border: `1.5px solid ${C.line}`, borderRadius: 8, padding: '7px 10px', fontSize: 12.5, fontWeight: 700 };
-
-  return (
-    <div style={{ maxWidth: 760, margin: '0 auto', padding: 12 }}>
-      <div style={{ ...card, padding: '10px 14px', background: syncUrl ? (sync.st === 'err' ? '#fff7ed' : '#f0fdf4') : '#f8fafc' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 13 }}>
-          {!syncUrl ? <b style={{ color: C.sub }}>📱 이 기기에만 저장 중</b>
-            : sync.st === 'err' ? <b style={{ color: '#c2410c' }}>⚠ 공유 저장소 연결 안 됨 — 연결되면 자동 전송</b>
-            : <b style={{ color: '#15803d' }}>☁ 공유 중{sync.st === 'busy' ? ' · 동기화 중…' : sync.at ? ` · ${sync.at} 동기화` : ''}</b>}
-          {syncUrl && pendN > 0 && <span style={chip('#fef3c7', '#92400e')}>전송 대기 {pendN}</span>}
-          <span style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
-            {syncUrl && <button onClick={onSyncNow} style={{ ...smallBtn, padding: '4px 8px' }}>↻ 새로고침</button>}
-            <button onClick={() => setShowConn(v => !v)} style={{ ...smallBtn, padding: '4px 8px' }}>{syncUrl ? '설정' : '공유 연결'}</button>
-          </span>
-        </div>
-        {sync.st === 'err' && sync.msg && <div style={{ fontSize: 11, color: '#c2410c', marginTop: 4 }}>{sync.msg}</div>}
-        {showConn && (
-          <div style={{ marginTop: 8, fontSize: 12, color: C.sub }}>
-            {!syncUrl ? <>
-              <div style={{ marginBottom: 6 }}>구글 시트 Apps Script 「웹 앱 URL」을 붙여넣으면 모든 작업자가 같은 이력을 씁니다.</div>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <input value={urlIn} onChange={e => setUrlIn(e.target.value)} placeholder="https://script.google.com/macros/s/.../exec" style={{ ...inp, fontSize: 13, padding: '7px 8px' }} />
-                <button onClick={() => onConnect(urlIn)} style={{ ...smallBtn, background: C.sky, color: 'white', border: 'none', whiteSpace: 'nowrap' }}>연결</button>
-              </div>
-            </> : <>
-              <div style={{ marginBottom: 6 }}>작업자에게 아래 링크를 카톡으로 보내면, 그 링크로 한 번 열 때 자동으로 연결됩니다.</div>
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                <button onClick={() => { const l = location.origin + location.pathname + '#s=' + encodeURIComponent(btoa(syncUrl)); (navigator.clipboard ? navigator.clipboard.writeText(l).then(() => flash('작업자용 연결 링크를 복사했습니다')) : prompt('이 링크를 복사하세요', l)); }}
-                  style={{ ...smallBtn }}>🔗 작업자용 연결 링크 복사</button>
-                <button onClick={() => { if (window.confirm('이 기기에서 공유 연결을 끊을까요? (시트의 기록은 그대로 남습니다)')) onConnect(''); }} style={{ ...smallBtn, color: '#ef4444' }}>연결 해제</button>
-              </div>
-            </>}
-          </div>
-        )}
-      </div>
-
-      <div style={card}>
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="🔍 발주처 · 형번 · 작업번호 · 요청인 검색" style={inp} />
-        <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
-          {fchip('open', '진행 중', cnt.open)}{fchip('late', '납기 지남', cnt.late)}{fchip('done', '완료', cnt.done)}{fchip('all', '전체', cnt.all)}
-        </div>
-        <div style={{ display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
-          <button onClick={exportXlsx} disabled={!shown.length} style={smallBtn}>📊 엑셀로 내보내기 ({shown.length}건)</button>
-          <button onClick={backup} disabled={!records.length} style={smallBtn}>💾 백업 저장</button>
-          <button onClick={() => bkRef.current?.click()} style={smallBtn}>📥 백업 불러오기</button>
-          <input ref={bkRef} type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={e => { restore(e.target.files[0]); e.target.value = ''; }} />
-        </div>
-        {!syncUrl && <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 6 }}>공유 연결 전에는 이 기기(브라우저)에만 저장됩니다. 기기를 바꾸기 전엔 백업 저장을 해 두세요.</div>}
-      </div>
-
-      {!shown.length && <div style={{ textAlign: 'center', color: '#94a3b8', fontSize: 13, padding: 30 }}>
-        {records.length ? '조건에 맞는 이력이 없습니다' : '아직 이력이 없습니다 — 작업 요청서를 출력(PDF 저장·인쇄)하면 쌓입니다'}
-      </div>}
-
-      {shown.map(r => {
-        const s = recStatus(r), [bg, fg, label] = REC_ST[s], pg = r.progress || {};
-        const open = openId === r.id;
-        const doneN = STEPS.filter(x => stepDone(pg[x]) || pg[x]?.skip).length;
-        return (
-          <div key={r.id} style={{ ...card, padding: 0, overflow: 'hidden', border: r.id === currentId ? `2px solid ${C.sky}` : card.border }}>
-            <button onClick={() => setOpenId(open ? null : r.id)} style={{ width: '100%', background: 'none', border: 'none', textAlign: 'left', padding: '11px 14px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                <span style={chip(bg, fg)}>{label}</span>
-                <span style={{ fontSize: 15, fontWeight: 900, color: C.ink }}>{r.info?.customer || '(발주처 없음)'}</span>
-                <span style={{ fontSize: 12, color: '#94a3b8' }}>No. {r.no}</span>
-                {r.info?.dueDate && <span style={{ marginLeft: 'auto', fontSize: 12, fontWeight: 800, color: s === 'late' ? '#dc2626' : s === 'done' ? '#94a3b8' : C.skyD }}>
-                  납기 {ymd(r.info.dueDate)} {s !== 'done' ? dday(r.info.dueDate) : ''}</span>}
-              </div>
-              <div style={{ fontSize: 12.5, color: C.sub, marginTop: 4, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {r.sum} · {(r.lines || []).map(l => `${l.model} ${fmt(l.len)}L`).join(', ')}
-              </div>
-              <div style={{ display: 'flex', gap: 3, marginTop: 7, alignItems: 'center' }}>
-                {STEPS.map(x => <div key={x} title={x} style={{ flex: 1, height: 6, borderRadius: 3, background: pg[x]?.skip ? '#e2e8f0' : stepDone(pg[x]) ? C.sky : '#f1f5f9', border: `1px solid ${C.line}` }} />)}
-                <span style={{ fontSize: 11, color: C.sub, marginLeft: 4, whiteSpace: 'nowrap' }}>{doneN}/{STEPS.length}</span>
-              </div>
-            </button>
-            {open && (
-              <div style={{ borderTop: `1px solid ${C.skyL}`, padding: '10px 14px' }}>
-                <div style={{ fontSize: 12.5, lineHeight: 1.6, marginBottom: 8 }}>
-                  {(r.lines || []).map((l, i) => <div key={i} style={{ fontFamily: 'ui-monospace,Menlo,monospace' }}>{l.model}+{fmt(l.len)}L{l.T ? 'T' : ''}({l.fG != null ? fmt(l.fG) : '?'}/{l.bG != null ? fmt(l.bG) : '?'}) × {l.qty}EA</div>)}
-                  <div style={{ color: C.sub, marginTop: 4 }}>요청인 {r.info?.requester || '-'} · 발주 {ymd(r.info?.orderDate) || '-'} · 작성 {r.createdAt}</div>
-                  {r.notes?.cut && <div style={{ color: C.sub }}>사용: {r.notes.cut.replace(/\n/g, ' / ')}</div>}
-                  {r.remain?.length > 0 && <div style={{ color: C.skyD }}>잔여: {r.remain.map(x => x.label + (x.bad ? '(악성)' : '')).join(', ')}</div>}
-                </div>
-                <div style={{ fontSize: 13, fontWeight: 800, color: C.skyD, margin: '4px 0 6px' }}>진행현황</div>
-                {STEPS.map(x => {
-                  const st = pg[x] || {};
-                  return (
-                    <div key={x} style={{ display: 'grid', gridTemplateColumns: '92px 1fr', gap: 6, alignItems: 'center', padding: '5px 0', borderTop: `1px dashed ${C.skyL}`, opacity: st.skip ? .55 : 1 }}>
-                      <div style={{ fontSize: 12.5, fontWeight: 700, color: stepDone(st) ? C.skyD : C.ink }}>{stepDone(st) ? '✔ ' : ''}{x}</div>
-                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
-                        <input type="date" value={st.date || ''} onChange={e => setStep(r.id, x, { date: e.target.value, skip: false })}
-                          style={{ ...inp, width: 138, padding: '5px 6px', fontSize: 13 }} />
-                        <button onClick={() => setStep(r.id, x, { date: todayISO(), skip: false, worker: st.worker || lastWorker })}
-                          style={{ ...smallBtn, padding: '5px 8px' }}>오늘</button>
-                        <input value={st.worker || ''} placeholder="담당" onChange={e => { setStep(r.id, x, { worker: e.target.value }); rememberWorker(e.target.value); }}
-                          style={{ ...inp, width: 64, padding: '5px 6px', fontSize: 13 }} />
-                        <input value={st.note || ''} placeholder="비고" onChange={e => setStep(r.id, x, { note: e.target.value })}
-                          style={{ ...inp, flex: 1, minWidth: 80, padding: '5px 6px', fontSize: 13 }} />
-                        <button onClick={() => setStep(r.id, x, st.skip ? { skip: false } : { skip: true, date: '' })}
-                          style={{ ...smallBtn, padding: '5px 7px', color: st.skip ? '#b45309' : '#94a3b8' }}>{st.skip ? '해당없음 ✓' : '해당없음'}</button>
-                      </div>
-                    </div>
-                  );
-                })}
-                <div style={{ display: 'flex', gap: 6, marginTop: 10 }}>
-                  <button onClick={() => onLoad(r)} style={{ flex: 1, background: C.sky, color: 'white', border: 'none', borderRadius: 8, padding: '10px', fontSize: 14, fontWeight: 800 }}>불러오기 (수정 · PDF 다시)</button>
-                  <button onClick={() => del(r)} style={{ background: 'white', color: '#ef4444', border: '1px solid #fecaca', borderRadius: 8, padding: '10px 12px', fontSize: 13 }}>삭제</button>
-                </div>
-              </div>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 // ════ 메인 ════
 function App() {
-  const [info, setInfo] = useState(EMPTY_INFO);
-  const [orderText, setOrderText] = useState('');
-  const [stockText, setStockText] = useState('');
-  const [rawCfg, setRawCfg] = useState({});
-  const [minTrim, setMinTrim] = useState(5);
-  const [attachPlan, setAttachPlan] = useState(true);
-  const [records, setRecordsRaw] = useState([]);
-  const [currentId, setCurrentId] = useState(null);
-  const [view, setView] = useState('form');
-  const [toast, setToast] = useState('');
-  const [ov, setOv] = useState({ lines: {}, cut: null, stock: null });
-  const [showEdit, setShowEdit] = useState(false);
-  const [pcfg, setPcfgRaw] = useState(() => { try { return { list: 1, note: 1, emph: true, noteAlign: 'center', ...JSON.parse(localStorage.getItem('lmcut9_printcfg') || '{}') }; } catch (e) { return { list: 1, note: 1, emph: true, noteAlign: 'center' }; } });
-  const setPcfg = p => setPcfgRaw(c => { const n = { ...c, ...p }; try { localStorage.setItem('lmcut9_printcfg', JSON.stringify(n)); } catch (e) {} return n; });
-  const [syncUrl, setSyncUrlRaw] = useState(() => lsGet(SYNC_LS) || '');
-  const [sync, setSync] = useState({ st: 'off', at: '', msg: '' });
-  const pendingRef = useRef(new Set((() => { try { return JSON.parse(lsGet(PEND_LS) || '[]'); } catch (e) { return []; } })()));
-  const [pendN, setPendN] = useState(pendingRef.current.size);
-  const recRef = useRef([]), syncRef = useRef(syncUrl), pushTimer = useRef(null);
-  const [showPreview, setShowPreview] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [ocr, setOcr] = useState(null); // {busy, pct, msg, thumbs:[], text, empty, raw}
-  const fileRef = useRef(null);
-  const loaded = useRef(false);
-  const pagesRef = useRef(null);
-
-  useEffect(() => {
-    try {
-      const d = JSON.parse(localStorage.getItem('lmcut9_draft') || 'null');
-      if (d) {
-        if (d.info) setInfo({ ...EMPTY_INFO, ...d.info });
-        if (typeof d.orderText === 'string') setOrderText(d.orderText);
-        if (typeof d.stockText === 'string') setStockText(d.stockText);
-        if (d.rawCfg) setRawCfg(d.rawCfg);
-        if (d.minTrim != null) setMinTrim(d.minTrim);
-        if (d.attachPlan != null) setAttachPlan(d.attachPlan);
-        if (d.ov) setOv({ lines: {}, cut: null, stock: null, ...d.ov });
-      }
-      if (d && d.currentId) setCurrentId(d.currentId);
-      let recs = loadRecords();
-      // 예전 '지난 요청서'(최근 20건) → 이력으로 옮김
-      const old = JSON.parse(localStorage.getItem('lmcut9_history') || '[]');
-      if (Array.isArray(old) && old.length) {
-        [...old].reverse().forEach(en => { recs = [{ id: en.id || uid(), no: nextNo(recs, en.info?.orderDate), createdAt: en.savedAt, updatedAt: en.savedAt,
-          info: en.info, orderText: en.orderText, stockText: en.stockText || '', rawCfg: en.rawCfg || {}, progress: {}, sum: en.sum || '', ts: 1 }, ...recs]; });
-        storeRecords(recs); localStorage.removeItem('lmcut9_history');
-      }
-      setRecordsRaw(recs);
-    } catch (e) {}
-    loaded.current = true;
-  }, []);
-  useEffect(() => {
-    if (!loaded.current) return;
-    try { localStorage.setItem('lmcut9_draft', JSON.stringify({ info, orderText, stockText, rawCfg, minTrim, attachPlan, currentId, ov })); } catch (e) {}
-  }, [info, orderText, stockText, rawCfg, minTrim, attachPlan, currentId, ov]);
+  const DRAFT = 'lmcut10_draft';
+  const d0 = useMemo(() => { try { return JSON.parse(localStorage.getItem(DRAFT) || '{}') || {}; } catch (e) { return {}; } }, []);
+  const [orderText, setOrderText] = useState(d0.orderText || '');
+  const [stockText, setStockText] = useState(d0.stockText || '');
+  const [rawCfg, setRawCfg] = useState(d0.rawCfg || {});
+  const [minTrim, setMinTrim] = useState(d0.minTrim ?? 5);
+  useEffect(() => { try { localStorage.setItem(DRAFT, JSON.stringify({ orderText, stockText, rawCfg, minTrim })); } catch (e) {} }, [orderText, stockText, rawCfg, minTrim]);
 
   const items = useMemo(() => orderText.split('\n').map(parseOrderLine).filter(Boolean)
     .map((x, i) => x.kind === 'item' ? { ...checkItem(x), line: i } : x), [orderText]);
@@ -1393,289 +571,33 @@ function App() {
   const colorIdx = {}; realItems.forEach((it, i) => { colorIdx[it.line] = PALETTE[i % PALETTE.length]; });
   const colorOf = line => colorIdx[line] || '#64748b';
 
-  const notes = useMemo(() => {
-    const cut = plans.map(p => `${p.spec.key}: ${[rawCountText(p.rawCount), ...p.stockUsed.map(s => '자투리 ' + s.replace(p.spec.key + '-', ''))].filter(Boolean).join(', ')}`).join('\n');
-    const ins = plans.flatMap(p => p.remainders.map(r => r.label + (r.bad ? '(악성)' : '')));
-    const outs = plans.flatMap(p => p.stockUsed);
-    const stock = [ins.length ? '입고 ' + ins.join(', ') : '', outs.length ? '출고 ' + outs.join(', ') : ''].filter(Boolean).join('\n');
-    return { cut, stock };
-  }, [plans]);
-
-  // 출력용: 직접 수정한 줄 반영 (원래 주문 줄이 바뀌면 수정본은 무시)
-  const defLine = it => `${itemText(it)} ${it.qty || '?'}EA`;
-  const dispItems = realItems.map(it => {
-    const o = ov.lines[it.line];
-    if (!o || o.raw !== it.raw) return it;
-    const p = parseOrderLine(o.text);
-    const memo = ((o.text.match(/\d+\s*(?:EA|개)(.*)$/i) || [])[1] || '').trim();
-    if (p && p.kind === 'item' && !p.error) return { ...checkItem(p), line: it.line, spec: it.spec, edited: true, memo };
-    return { ...it, plain: o.text, edited: true };
-  });
-  const outNotes = { cut: ov.cut ?? notes.cut, stock: ov.stock ?? notes.stock };
-  const pages = paginate(dispItems, pcfg.split || 'auto');
-  const pageNotes = (pi, pgItems) => {
-    if (pages.length === 1) return outNotes;
-    const keys = [...new Set(pgItems.map(x => x.spec?.key).filter(Boolean))];
-    return { cut: filterNote(outNotes.cut, keys, pi === 0), stock: filterNote(outNotes.stock, keys, pi === 0) };
-  };
-  const formPages = () => pages.map((pgItems, pi) => (
-    <FormPage key={'f' + pi} info={info} items={pgItems} notes={pageNotes(pi, pgItems)} docNo={docNo} progress={curRec?.progress} pcfg={pcfg} pageNo={pi + 1} pageTotal={pages.length} />
-  ));
-  const setLineOv = (it, text) => setOv(o => ({ ...o, lines: { ...o.lines, [it.line]: { raw: it.raw, text } } }));
-  const clearLineOv = it => setOv(o => { const l = { ...o.lines }; delete l[it.line]; return { ...o, lines: l }; });
-
-  const setI = (k, v) => setInfo(s => ({ ...s, [k]: v }));
   const setMode = (key, mode) => setRawCfg(c => ({ ...c, [key]: { ...(c[key] || {}), mode } }));
   const setRawG = (key, g) => setRawCfg(c => ({ ...c, [key]: { ...(c[key] || {}), g } }));
-
-  useEffect(() => { recRef.current = records; }, [records]);
-  const savePend = () => { lsSet(PEND_LS, JSON.stringify([...pendingRef.current])); setPendN(pendingRef.current.size); };
-  const setRecords = (fn, dirty) => {
-    setRecordsRaw(prev => { const nx = typeof fn === 'function' ? fn(prev) : fn; storeRecords(nx); recRef.current = nx; return nx; });
-    if (dirty && dirty.length) { dirty.forEach(id => pendingRef.current.add(id)); savePend(); schedulePush(); }
-  };
-  const schedulePush = () => { clearTimeout(pushTimer.current); pushTimer.current = setTimeout(() => pushNow(), 1200); };
-  const pushNow = async () => {
-    const url = syncRef.current;
-    if (!url || !pendingRef.current.size) return;
-    const ids = [...pendingRef.current];
-    const recs = recRef.current.filter(r => ids.includes(r.id));
-    setSync(s => ({ ...s, st: 'busy' }));
-    try {
-      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key: SYNC_KEY, records: recs }) });
-      const j = await res.json();
-      if (!j.ok) throw new Error(j.error || '저장 실패');
-      ids.forEach(i => pendingRef.current.delete(i)); savePend();
-      const rn = j.renumbered || {};
-      if (Object.keys(rn).length) {
-        setRecordsRaw(prev => { const nx = prev.map(r => rn[r.id] ? { ...r, no: rn[r.id] } : r); storeRecords(nx); recRef.current = nx; return nx; });
-        flash('다른 작업자와 번호가 겹쳐 작업번호를 바꿨습니다: ' + Object.values(rn).join(', '));
-      }
-      setSync({ st: 'ok', at: hhmm(), msg: '' });
-      if ((j.skipped || []).length) pullNow(true);
-    } catch (e) { setSync({ st: 'err', at: '', msg: e.message || '연결 실패' }); }
-  };
-  const pullNow = async (full) => {
-    const url = syncRef.current;
-    if (!url) return;
-    const since = full ? 0 : Number(lsGet(PULL_LS) || 0);
-    setSync(s => ({ ...s, st: 'busy' }));
-    try {
-      const res = await fetch(`${url}?key=${encodeURIComponent(SYNC_KEY)}&since=${since}`);
-      const j = await res.json();
-      if (!j.ok) throw new Error(j.error || '불러오기 실패');
-      if (j.records.length) setRecordsRaw(prev => {
-        const map = new Map(prev.map(r => [r.id, r]));
-        j.records.forEach(r => { const l = map.get(r.id); if (!l || (!pendingRef.current.has(r.id) && (r.ts || 0) >= (l.ts || 0))) map.set(r.id, r); });
-        const nx = [...map.values()].sort((x, y) => (y.no || '').localeCompare(x.no || ''));
-        storeRecords(nx); recRef.current = nx; return nx;
-      });
-      lsSet(PULL_LS, String(j.now - 120000));
-      setSync({ st: 'ok', at: hhmm(), msg: '' });
-      if (pendingRef.current.size) pushNow();
-    } catch (e) { setSync({ st: 'err', at: '', msg: e.message || '연결 실패' }); }
-  };
-  const connectSync = async (url) => {
-    url = (url || '').trim();
-    if (url && !/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { alert('구글 Apps Script 웹 앱 주소(https://script.google.com/...)를 넣어 주세요.'); return; }
-    if (url) {
-      try { const r = await fetch(`${url}?key=${encodeURIComponent(SYNC_KEY)}&ping=1`); const j = await r.json(); if (!j.ok) throw new Error(j.error); }
-      catch (e) { alert('연결하지 못했습니다: ' + (e.message || '') + '\n배포 시 액세스 권한을 "모든 사용자"로 했는지 확인해 주세요.'); return; }
-    }
-    lsSet(SYNC_LS, url); lsSet(PULL_LS, '0'); syncRef.current = url; setSyncUrlRaw(url);
-    if (!url) { setSync({ st: 'off', at: '', msg: '' }); return; }
-    recRef.current.forEach(r => pendingRef.current.add(r.id)); savePend(); // 이 기기 기록 올리기
-    await pullNow(true);
-    flash('공유 저장소에 연결했습니다');
-  };
-  useEffect(() => {
-    syncRef.current = syncUrl;
-    if (!syncUrl) return;
-    pullNow(true);
-    const t = setInterval(() => { if (document.visibilityState === 'visible') pullNow(false); }, 60000);
-    const vis = () => { if (document.visibilityState === 'visible') pullNow(false); };
-    document.addEventListener('visibilitychange', vis);
-    return () => { clearInterval(t); document.removeEventListener('visibilitychange', vis); };
-  }, [syncUrl]);
-  useEffect(() => { if (view === 'hist' && syncUrl) pullNow(false); }, [view]);
-  const curRec = records.find(r => r.id === currentId && live(r)) || null;
-  const docNo = curRec ? curRec.no : nextNo(records);
-  const flash = m => { setToast(m); setTimeout(() => setToast(''), 2200); };
-
-  // 이력에 저장 (같은 작업이면 덮어쓰기)
-  const saveRecord = (silent) => {
-    if (!realItems.length) { if (!silent) alert('주문 내용이 없습니다.'); return null; }
-    const now = new Date().toLocaleString('ko-KR', { hour12: false });
-    const lines = realItems.map(it => ({ model: it.model, len: it.len, T: it.T, fG: it.fG, bG: it.bG, qty: it.qty, spec: it.spec.key, status: it.status }));
-    const sum = `${realItems.length}종 ${realItems.reduce((s, i) => s + (i.qty || 0), 0)}EA`;
-    const remain = plans.flatMap(p => p.remainders.map(r => ({ label: r.label, len: r.len, bad: r.bad })));
-    const used = plans.flatMap(p => p.stockUsed);
-    const raw = plans.map(p => ({ spec: p.spec.key, rawCount: p.rawCount }));
-    const base = { info, orderText, stockText, rawCfg, ov, lines, sum, notes: outNotes, remain, used, raw, updatedAt: now, ts: Date.now() };
-    let id = curRec ? curRec.id : uid();
-    setRecords(prev => {
-      const ex = prev.find(r => r.id === id);
-      if (ex) return prev.map(r => r.id === id ? { ...r, ...base } : r);
-      return [{ id, no: docNo, createdAt: now, progress: {}, ...base }, ...prev];
-    }, [id]);
-    setCurrentId(id);
-    if (!silent) flash(`출력 완료 · 이력에 등록 (No. ${docNo})`);
-    return id;
-  };
-  const loadRecord = r => {
-    setInfo({ ...EMPTY_INFO, ...r.info }); setOrderText(r.orderText || ''); setStockText(r.stockText || ''); setRawCfg(r.rawCfg || {}); setOv({ lines: {}, cut: null, stock: null, ...(r.ov || {}) });
-    setCurrentId(r.id); setView('form'); window.scrollTo(0, 0);
-  };
-
+  const missed = errCount + outItems.length + plans.reduce((n, p) => n + p.failed.length, 0);
   const resetAll = () => {
-    if (view === 'form' && orderText.trim() && !window.confirm('새 작업을 시작할까요? 지금 화면은 비워집니다. (저장한 이력·요청인 이름은 유지)')) return;
-    setInfo({ ...EMPTY_INFO, requester: info.requester }); setOrderText(''); setStockText(''); setRawCfg({}); setOv({ lines: {}, cut: null, stock: null }); setCurrentId(null); setView('form');
-    window.scrollTo(0, 0);
+    if (orderText.trim() && !window.confirm('입력한 내용을 비울까요?')) return;
+    setOrderText(''); setStockText(''); setRawCfg({}); window.scrollTo(0, 0);
   };
-
-  const fileBase = `작업요청서_${safeName(info.customer) || '발주처'}_${(info.orderDate || todayISO()).replace(/-/g, '').slice(2)}`;
-
-  const savePdf = async () => {
-    if (!window.html2canvas || !window.jspdf) { alert('PDF 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인하세요.'); return; }
-    setBusy(true);
-    try {
-      const { jsPDF } = window.jspdf;
-      const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-      const pages = pagesRef.current.querySelectorAll('.a4');
-      let first = true;
-      for (const pg of pages) {
-        const cv = await html2canvas(pg, { scale: 2, backgroundColor: '#ffffff' });
-        const pageH = Math.floor(cv.width * 297 / 210);
-        for (let y = 0; y < cv.height - 4; y += pageH) {
-          const h = Math.min(pageH, cv.height - y);
-          const part = document.createElement('canvas');
-          part.width = cv.width; part.height = pageH;
-          const ctx = part.getContext('2d');
-          ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, part.width, part.height);
-          ctx.drawImage(cv, 0, y, cv.width, h, 0, 0, cv.width, h);
-          if (!first) doc.addPage();
-          doc.addImage(part.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 210, 297);
-          first = false;
-        }
-      }
-      doc.save(fileBase + '.pdf');
-      saveRecord(false);
-    } catch (e) { alert('PDF 저장 중 오류: ' + e.message); }
-    setBusy(false);
-  };
-  const doPrint = () => { saveRecord(true); setTimeout(() => window.print(), 50); };  // 인쇄 = 출력 → 이력 등록
-
-  const runOcr = async files => {
-    const imgs = Array.from(files || []).filter(f => f && f.type && f.type.startsWith('image/'));
-    if (!imgs.length) return;
-    setOcr({ busy: true, pct: 0, msg: '인식 엔진 준비 중… (처음 한 번만 몇 초 걸림)', thumbs: [], text: '' });
-    ocrProgress = m => { if (m.status === 'recognizing text') setOcr(o => o && { ...o, pct: Math.round(m.progress * 100), msg: '글자 읽는 중…' }); };
-    try {
-      const thumbs = [], all = [], raws = [], info = [], uns = [];
-      for (const f of imgs) {
-        const r = await ocrImage(f); thumbs.push(r.url);
-        (r.unsure || r.lines.map((_, i) => i + 1)).forEach(i => uns.push(all.length + i));
-        if (r.total) info.push(`표 ${r.total}줄 중 절단 품목 ${r.lines.length}줄` + (r.skipRows.length ? ` (제외 ${r.skipRows.length}줄: ${r.skipRows.join('·')}번째)` : ''));
-        all.push(...r.lines); raws.push(r.text);
-      }
-      setOcr({ busy: false, thumbs, text: all.join('\n'), empty: all.length === 0, info, uns, raw: raws.join('\n---\n') });
-    } catch (e) { setOcr({ busy: false, thumbs: [], text: '', error: e.message }); }
-  };
-  const addOcr = () => {
-    const t = (ocr?.text || '').trim();
-    if (t) setOrderText(s => (s.trim() ? s.replace(/\s*$/, '') + '\n' : '') + t);
-    setOcr(null);
-  };
-  useEffect(() => {
-    const onPaste = e => {
-      const files = Array.from(e.clipboardData?.items || []).filter(i => i.kind === 'file' && i.type.startsWith('image/')).map(i => i.getAsFile());
-      if (files.length) { e.preventDefault(); runOcr(files); }
-    };
-    document.addEventListener('paste', onPaste);
-    return () => document.removeEventListener('paste', onPaste);
-  }, []);
-
-  const canOut = realItems.length > 0;
 
   return (
     <>
-      <div className="app" style={{ background: C.bg, minHeight: '100vh', paddingBottom: 90, fontFamily: '"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif', color: C.ink }}>
+      <div className="app" style={{ background: C.bg, minHeight: '100vh', paddingBottom: 30, fontFamily: '"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif', color: C.ink }}>
         <div style={{ background: 'linear-gradient(135deg,#0ea5e9,#38bdf8)', color: 'white', padding: '14px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div>
-            <div style={{ fontSize: 17, fontWeight: 900, letterSpacing: '-0.5px' }}>레일 절단 · 작업 요청서 <span style={{ fontSize: 11, opacity: .85 }}>v9.13</span></div>
-            <div style={{ fontSize: 11, opacity: .9, marginTop: 2 }}>주문 붙여넣기 → 절단 계획 → PDF | 태광베어링</div>
+            <div style={{ fontSize: 17, fontWeight: 900, letterSpacing: '-0.5px' }}>레일 절단 최적화 <span style={{ fontSize: 11, opacity: .85 }}>v10.0</span></div>
+            <div style={{ fontSize: 11, opacity: .9, marginTop: 2 }}>형번을 넣으면 필요한 원장 개수와 절단 계획 | 태광베어링</div>
           </div>
-          <button onClick={resetAll} style={{ background: 'rgba(255,255,255,.2)', color: 'white', border: '1px solid rgba(255,255,255,.5)', borderRadius: 8, padding: '7px 12px', fontSize: 13, fontWeight: 700 }}>새 작업</button>
+          <button onClick={resetAll} style={{ background: 'rgba(255,255,255,.2)', color: 'white', border: '1px solid rgba(255,255,255,.5)', borderRadius: 8, padding: '7px 12px', fontSize: 13, fontWeight: 700 }}>비우기</button>
         </div>
-        <div style={{ display: 'flex', background: 'white', borderBottom: `1px solid ${C.line}`, position: 'sticky', top: 0, zIndex: 5 }}>
-          {[['form', '📝 작업 요청서' + (curRec ? ` · ${curRec.no}` : '')], ['hist', `📂 이력 ${records.filter(live).length}건`]].map(([k, t]) => (
-            <button key={k} onClick={() => setView(k)} style={{ flex: 1, padding: '11px 6px', border: 'none', background: 'none', fontSize: 14, fontWeight: 800,
-              color: view === k ? C.skyD : '#94a3b8', borderBottom: view === k ? `3px solid ${C.sky}` : '3px solid transparent' }}>{t}</button>
-          ))}
-        </div>
-        {toast && <div style={{ position: 'fixed', top: 70, left: '50%', transform: 'translateX(-50%)', background: '#0f172a', color: 'white', padding: '9px 16px', borderRadius: 20, fontSize: 13, fontWeight: 700, zIndex: 50 }}>{toast}</div>}
-        {view === 'hist' && <HistView records={records} setRecords={setRecords} onLoad={loadRecord} currentId={currentId} onDetachCurrent={() => setCurrentId(null)} flash={flash} syncUrl={syncUrl} sync={sync} pendN={pendN} onConnect={connectSync} onSyncNow={() => pullNow(true)} />}
-
-        {view === 'form' && <div style={{ maxWidth: 760, margin: '0 auto', padding: 12 }}>
-
-          {curRec && (
-            <div style={{ ...card, padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', background: '#f8fdff' }}>
-              <span style={chip(...REC_ST[recStatus(curRec)].slice(0, 2))}>{REC_ST[recStatus(curRec)][2]}</span>
-              <span style={{ fontSize: 13, fontWeight: 800 }}>No. {curRec.no}</span>
-              <span style={{ fontSize: 12, color: C.sub }}>이력에서 불러온 작업 — 다시 출력하면 이 번호에 덮어씁니다</span>
-              <button onClick={() => setCurrentId(null)} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: C.skyD, fontSize: 12, textDecoration: 'underline' }}>새 번호로 복사</button>
-            </div>
-          )}
+        <div style={{ maxWidth: 760, margin: '0 auto', padding: 12 }}>
 
           {/* ① 주문 */}
           <div style={card}>
-            <div style={h2}>① 주문 붙여넣기</div>
+            <div style={h2}>① 주문 형번</div>
             <textarea value={orderText} onChange={e => setOrderText(e.target.value)} rows={5}
-              placeholder={'카톡·메일 주문 문구를 그대로 붙여 넣으세요\n예) ' + SAMPLE.split('\n').join('\n    ')}
+              placeholder={'한 줄에 하나씩, 수량까지 적으세요\n예) ' + SAMPLE.split('\n').join('\n    ')}
               style={{ ...inp, fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 14, resize: 'vertical' }} />
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-              <button onClick={() => fileRef.current?.click()} disabled={ocr?.busy}
-                style={{ background: C.skyL, color: C.skyD, border: `1.5px solid ${C.sky}`, borderRadius: 8, padding: '8px 12px', fontSize: 14, fontWeight: 800 }}>
-                📷 이미지에서 읽기
-              </button>
-              <input ref={fileRef} type="file" accept="image/*" multiple style={{ display: 'none' }}
-                onChange={e => { runOcr(e.target.files); e.target.value = ''; }} />
-              <span style={{ fontSize: 11, color: C.sub }}>카톡 캡처·발주서 사진 · PC는 캡처 후 Ctrl+V</span>
-              {!orderText && <button onClick={() => setOrderText(SAMPLE)} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: C.skyD, fontSize: 12, textDecoration: 'underline' }}>예시 넣어보기</button>}
-            </div>
-            {ocr && (
-              <div style={{ marginTop: 10, border: `1.5px dashed ${C.sky}`, borderRadius: 10, padding: 10, background: '#f8fdff' }}>
-                {ocr.busy ? (
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: C.skyD, marginBottom: 6 }}>{ocr.msg}</div>
-                    <div style={{ height: 6, background: C.skyL, borderRadius: 3, overflow: 'hidden' }}>
-                      <div style={{ width: (ocr.pct || 0) + '%', height: '100%', background: C.sky, transition: 'width .2s' }} />
-                    </div>
-                  </div>
-                ) : ocr.error ? (
-                  <div style={{ fontSize: 13, color: '#dc2626' }}>{ocr.error} <button onClick={() => setOcr(null)} style={{ marginLeft: 8, background: 'none', border: 'none', color: C.sub, textDecoration: 'underline' }}>닫기</button></div>
-                ) : (
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 800, color: ocr.empty ? '#b45309' : C.skyD, marginBottom: 6 }}>
-                      {ocr.empty ? '규격을 찾지 못했습니다 — 이미지가 흐리거나 손글씨면 직접 입력해 주세요' : `이미지에서 ${ocr.text.split('\n').length}줄 읽음 — 이미지와 대조해 고친 뒤 추가하세요`}
-                    </div>
-                    {!ocr.empty && ocr.info?.length > 0 && <div style={{ fontSize: 12.5, color: C.ink, marginBottom: 4 }}>{ocr.info.map((x, i) => <div key={i}>{ocr.info.length > 1 ? `${i + 1}번 이미지: ` : ''}{x}</div>)}</div>}
-                    {!ocr.empty && ocr.uns?.length > 0 && <div style={{ fontSize: 12.5, fontWeight: 700, color: '#b45309', marginBottom: 6 }}>⚠ 아래 {ocr.uns.join('·')}번째 줄은 확실하지 않음 — 이미지와 꼭 대조</div>}
-                    {ocr.thumbs.length > 0 && <div style={{ display: 'flex', gap: 6, overflowX: 'auto', marginBottom: 6 }}>
-                      {ocr.thumbs.map((u, i) => <a key={i} href={u} target="_blank" rel="noreferrer"><img src={u} style={{ maxHeight: 120, maxWidth: '100%', border: `1px solid ${C.line}`, borderRadius: 4 }} /></a>)}
-                    </div>}
-                    <textarea value={ocr.text} onChange={e => setOcr(o => ({ ...o, text: e.target.value, empty: false }))} rows={Math.min(8, Math.max(2, ocr.text.split('\n').length + 1))}
-                      placeholder={ocr.empty ? '여기에 직접 입력해도 됩니다' : ''}
-                      style={{ ...inp, fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 13.5, resize: 'vertical' }} />
-                    <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-                      <button onClick={addOcr} disabled={!ocr.text.trim()} style={{ flex: 1, background: ocr.text.trim() ? C.sky : '#cbd5e1', color: 'white', border: 'none', borderRadius: 8, padding: '9px', fontSize: 14, fontWeight: 800 }}>주문에 추가</button>
-                      <button onClick={() => setOcr(null)} style={{ background: 'white', color: C.sub, border: `1px solid ${C.line}`, borderRadius: 8, padding: '9px 14px', fontSize: 13 }}>취소</button>
-                    </div>
-                    {ocr.empty && ocr.raw && <details style={{ marginTop: 6, fontSize: 11, color: C.sub }}><summary>인식된 전체 글자 보기</summary><pre style={{ whiteSpace: 'pre-wrap' }}>{ocr.raw}</pre></details>}
-                  </div>
-                )}
-              </div>
-            )}
+            {!orderText && <div style={{ textAlign: 'right', marginTop: 6 }}><button onClick={() => setOrderText(SAMPLE)} style={{ background: 'none', border: 'none', color: C.skyD, fontSize: 12, textDecoration: 'underline' }}>예시 넣어보기</button></div>}
             {realItems.length > 0 && (
               <div style={{ marginTop: 10 }}>
                 {realItems.map((it, i) => <CheckRow key={i} it={it} first={!i} color={colorOf(it.line)} same={realItems.filter(x => !x.error && !it.error && itemText(x) === itemText(it))} />)}
@@ -1688,22 +610,9 @@ function App() {
             )}
           </div>
 
-          {/* ② 작업 정보 */}
+          {/* ② 자투리 */}
           <div style={card}>
-            <div style={h2}>② 작업 정보</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <div><span style={lbl}>발주처명</span><input style={inp} value={info.customer} onChange={e => setI('customer', e.target.value)} /></div>
-              <div><span style={lbl}>작업 요청인</span><input style={inp} value={info.requester} onChange={e => setI('requester', e.target.value)} /></div>
-              <div><span style={lbl}>발주 일자</span><input type="date" style={inp} value={info.orderDate} onChange={e => setI('orderDate', e.target.value)} /></div>
-              <div><span style={lbl}>요청 납기</span><input type="date" style={inp} value={info.dueDate} onChange={e => setI('dueDate', e.target.value)} /></div>
-              <div style={{ gridColumn: '1 / -1' }}><span style={lbl}>발주 비고</span><input style={inp} value={info.orderNote} onChange={e => setI('orderNote', e.target.value)} /></div>
-              <div style={{ gridColumn: '1 / -1' }}><span style={lbl}>비고 (의뢰자 요청사항)</span><textarea rows={2} style={{ ...inp, resize: 'vertical' }} value={info.clientNote} onChange={e => setI('clientNote', e.target.value)} placeholder="예) 레이던트 처리, 하부탭 추가(도면 첨부)" /></div>
-            </div>
-          </div>
-
-          {/* ③ 자투리 */}
-          <div style={card}>
-            <div style={h2}>③ 쓸 자투리 <span style={{ fontSize: 12, fontWeight: 600, color: C.sub }}>(선택)</span></div>
+            <div style={h2}>② 쓸 자투리 <span style={{ fontSize: 12, fontWeight: 600, color: C.sub }}>(선택)</span></div>
             <div style={{ fontSize: 12, color: C.sub, marginBottom: 6 }}>ERP에서 확인한 자투리만 적으면 원장보다 먼저 씁니다. 저장·관리할 필요 없음.</div>
             <textarea value={stockText} onChange={e => setStockText(e.target.value)} rows={2}
               placeholder={'SHS25-1990L(40/30)\nHSR25-1270L(40/30) x2'}
@@ -1715,10 +624,19 @@ function App() {
             </div>}
           </div>
 
-          {/* ④ 절단 계획 */}
+          {/* ③ 절단 계획 */}
           {plans.length > 0 && (
             <div style={card}>
-              <div style={h2}>④ 절단 계획</div>
+              <div style={h2}>③ 필요한 원장</div>
+              <div style={{ background: C.skyL, borderRadius: 10, padding: '10px 12px', marginBottom: 14 }}>
+                {plans.map(p => (
+                  <div key={p.spec.key} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 17, fontWeight: 900, lineHeight: 1.6 }}>
+                    <span>{p.spec.key}</span>
+                    <span style={{ color: C.skyD, textAlign: 'right' }}>{[rawCountText(p.rawCount).replace(/원장 /g, ''), p.stockUsed.length ? `자투리 ${p.stockUsed.length}개` : ''].filter(Boolean).join(' + ') || '-'}</span>
+                  </div>
+                ))}
+                {missed > 0 && <div style={{ fontSize: 13, fontWeight: 800, color: '#b91c1c', marginTop: 4 }}>⚠ 계산에서 빠진 것이 있음 — {[errCount && `오류 ${errCount}줄`, outItems.length && `제외 ${outItems.length}줄`, missed - errCount - outItems.length > 0 && `배치 불가 ${missed - errCount - outItems.length}개`].filter(Boolean).join(', ')}</div>}
+              </div>
               {plans.map(pl => {
                 const cfg = rawCfg[pl.spec.key] || {};
                 return (
@@ -1782,94 +700,7 @@ function App() {
             </div>
           )}
 
-          {/* ⑤ 미리보기 */}
-          {canOut && (
-            <div style={card}>
-              <div style={{ ...h2, marginBottom: 6 }}>
-                ⑤ 작업 요청서 미리보기
-
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontSize: 12, color: C.sub, marginBottom: 8, padding: '8px 10px', background: '#f8fdff', border: `1px solid ${C.line}`, borderRadius: 8 }}>
-                {[['list', '발주내역 글자'], ['note', '발주비고 글자']].map(([k, t]) => (
-                  <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginRight: 6 }}>
-                    {t}
-                    <button onClick={() => setPcfg({ [k]: Math.max(0.6, Math.round((pcfg[k] - 0.1) * 10) / 10) })} style={{ width: 28, height: 26, border: `1px solid ${C.line}`, borderRadius: 6, background: 'white', fontWeight: 900, color: C.skyD }}>−</button>
-                    <b style={{ minWidth: 34, textAlign: 'center', color: C.ink }}>{Math.round(pcfg[k] * 100)}%</b>
-                    <button onClick={() => setPcfg({ [k]: Math.min(1.8, Math.round((pcfg[k] + 0.1) * 10) / 10) })} style={{ width: 28, height: 26, border: `1px solid ${C.line}`, borderRadius: 6, background: 'white', fontWeight: 900, color: C.skyD }}>+</button>
-                  </span>
-                ))}
-                <span style={{ display: 'inline-flex', gap: 2 }}>
-                  {[['left', '왼쪽'], ['center', '가운데']].map(([v, t]) => (
-                    <button key={v} onClick={() => setPcfg({ noteAlign: v })} style={{ border: `1px solid ${pcfg.noteAlign === v ? C.sky : C.line}`, background: pcfg.noteAlign === v ? C.skyL : 'white', color: pcfg.noteAlign === v ? C.skyD : C.sub, borderRadius: 6, padding: '4px 8px', fontSize: 12, fontWeight: 700 }}>비고 {t}</button>
-                  ))}
-                </span>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginLeft: 4 }}>
-                  <input type="checkbox" checked={pcfg.emph} onChange={e => setPcfg({ emph: e.target.checked })} /> 특이사항 강조 (블럭 개수·C0/C1·F·E)
-                </label>
-                {(pcfg.list !== 1 || pcfg.note !== 1) && <button onClick={() => setPcfg({ list: 1, note: 1 })} style={{ background: 'none', border: 'none', color: C.skyD, textDecoration: 'underline', fontSize: 12 }}>크기 초기화</button>}
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center', fontSize: 12, color: C.sub, marginBottom: 8 }}>
-                <span style={{ marginRight: 2 }}>장 나누기</span>
-                {[['auto', '자동(규격별 묶음)'], ['spec', '규격마다 한 장'], ['one', '한 장에 모두']].map(([v, t]) => {
-                  const sel = (pcfg.split || 'auto') === v;
-                  return <button key={v} onClick={() => setPcfg({ split: v })} style={{ border: `1px solid ${sel ? C.sky : C.line}`, background: sel ? C.skyL : 'white', color: sel ? C.skyD : C.sub, borderRadius: 6, padding: '4px 8px', fontSize: 12, fontWeight: 700 }}>{t}</button>;
-                })}
-                <b style={{ marginLeft: 4, color: C.skyD }}>→ 요청서 {pages.length}장</b>
-              </div>
-              <div style={{ marginBottom: 8 }}>
-                <button onClick={() => setShowEdit(v => !v)} style={{ background: showEdit ? C.sky : 'white', color: showEdit ? 'white' : C.skyD, border: `1.5px solid ${C.sky}`, borderRadius: 8, padding: '7px 12px', fontSize: 13, fontWeight: 800 }}>
-                  ✏️ 출력 내용 직접 수정{Object.keys(ov.lines).length || ov.cut != null || ov.stock != null ? ' (수정됨)' : ''}
-                </button>
-              </div>
-              {showEdit && (
-                <div style={{ border: `1.5px dashed ${C.sky}`, borderRadius: 10, padding: 10, marginBottom: 10, background: '#f8fdff' }}>
-                  <div style={{ fontSize: 12, color: C.sub, marginBottom: 6 }}>여기서 고친 내용은 <b>출력물에만</b> 쓰입니다(절단 계산은 ① 주문 기준). 형번 형식이 맞으면 강조도 그대로 적용됩니다.</div>
-                  <div style={{ fontSize: 12, fontWeight: 800, color: C.skyD, margin: '4px 0' }}>발주내역</div>
-                  {realItems.map(it => {
-                    const o = ov.lines[it.line], edited = o && o.raw === it.raw;
-                    return (
-                      <div key={it.line} style={{ display: 'flex', gap: 4, marginBottom: 4, alignItems: 'center' }}>
-                        <input value={edited ? o.text : defLine(it)} onChange={e => setLineOv(it, e.target.value)}
-                          style={{ ...inp, fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 13, padding: '6px 8px', background: edited ? '#fffbeb' : 'white', borderColor: edited ? '#f59e0b' : C.line }} />
-                        {edited && <button onClick={() => clearLineOv(it)} title="자동으로 되돌리기" style={{ border: `1px solid ${C.line}`, background: 'white', borderRadius: 6, padding: '6px 8px', fontSize: 12, color: C.sub, whiteSpace: 'nowrap' }}>↺ 원래대로</button>}
-                      </div>
-                    );
-                  })}
-                  {[['cut', '진행현황 비고 — 절단 레일 확인'], ['stock', '진행현황 비고 — 잔여 재고 입출']].map(([k, t]) => (
-                    <div key={k} style={{ marginTop: 8 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', fontSize: 12, fontWeight: 800, color: C.skyD, marginBottom: 3 }}>{t}
-                        {ov[k] != null && <button onClick={() => setOv(o => ({ ...o, [k]: null }))} style={{ marginLeft: 'auto', border: `1px solid ${C.line}`, background: 'white', borderRadius: 6, padding: '3px 8px', fontSize: 12, color: C.sub }}>↺ 원래대로</button>}
-                      </div>
-                      <textarea rows={2} value={ov[k] ?? notes[k]} onChange={e => setOv(o => ({ ...o, [k]: e.target.value }))}
-                        style={{ ...inp, fontSize: 13, padding: '6px 8px', resize: 'vertical', background: ov[k] != null ? '#fffbeb' : 'white', borderColor: ov[k] != null ? '#f59e0b' : C.line }} />
-                    </div>
-                  ))}
-                  <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 6 }}>발주처·납기·발주비고·의뢰자 요청사항은 ② 작업 정보에서 고치면 됩니다.</div>
-                </div>
-              )}
-              <button onClick={() => setShowPreview(v => !v)} style={{ background: 'none', border: 'none', color: C.skyD, fontSize: 12, marginBottom: 6 }}>{showPreview ? '미리보기 접기 ▲' : '미리보기 펼치기 ▼'}</button>
-              {showPreview && <>
-                {formPages().map((fp, i) => <Scaled key={i}>{fp}</Scaled>)}
-
-              </>}
-            </div>
-          )}
-        </div>}
-
-        {view === 'form' && canOut && (
-          <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, background: 'white', borderTop: `1px solid ${C.line}`, padding: '10px 12px', display: 'flex', gap: 8, justifyContent: 'center', boxShadow: '0 -2px 10px rgba(14,165,233,.12)' }}>
-            <button onClick={savePdf} disabled={busy} style={{ flex: 1, maxWidth: 360, background: C.sky, color: 'white', border: 'none', borderRadius: 10, padding: '13px', fontSize: 16, fontWeight: 900 }}>
-              {busy ? '만드는 중…' : '📄 PDF 저장'}
-            </button>
-            <button onClick={doPrint} style={{ flex: '0 0 84px', background: 'white', color: C.skyD, border: `2px solid ${C.sky}`, borderRadius: 10, fontSize: 15, fontWeight: 800 }}>🖨 인쇄</button>
-          </div>
-        )}
-      </div>
-
-      {/* 인쇄·PDF용 원본 페이지 (화면 밖) */}
-      <div id="pages" ref={pagesRef}>
-        {canOut && formPages()}
-
+        </div>
       </div>
     </>
   );
@@ -1878,6 +709,7 @@ function App() {
 ReactDOM.createRoot(document.getElementById('root')).render(<App />);
 
   </script>
+  <!-- v10.0 (2026-12-26): 절단 최적화만 남김. 이미지 읽기·작업 요청서·이력 제거 (필요하면 v9.13 커밋 58be1d0) -->
   <!-- v9.13 (2026-12-26): 없는 사이즈는 오류, 정밀도 H급 제외 -->
   <!-- v9.12 (2026-12-26): 이미지 표를 칸별로 읽어 수량 연결, 수량 없으면 오류 표시, HSR A타입 → C타입 -->
   <!-- v9.11 (2026-12-26): 주문 확인 목록에 원문과 길이·G·수량·총 블럭을 나란히 표시 -->
