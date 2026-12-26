@@ -4,7 +4,7 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <meta name="theme-color" content="#0ea5e9"/>
-  <title>레일 원장 계산기 v11.0</title>
+  <title>레일 원장 계산기 v11.1</title>
   <style>
     *{box-sizing:border-box;margin:0;padding:0;}
     body{background:#f0f9ff;color:#0f172a;font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif;-webkit-text-size-adjust:100%;}
@@ -68,7 +68,7 @@
     try{if(localStorage.getItem('lm_auth')==='1'||sessionStorage.getItem('lm_auth')==='1')document.addEventListener('DOMContentLoaded',unlock);}catch(e){}
   </script>
   <div id="root">
-    <header><h1>레일 원장 계산기 <small>v11.0</small></h1><button id="clr">비우기</button></header>
+    <header><h1>레일 원장 계산기 <small>v11.1</small></h1><button id="clr">비우기</button></header>
     <main>
       <section class="card">
         <h2>필요한 레일</h2>
@@ -373,11 +373,15 @@ Object.entries(GRID).forEach(([s, a]) => {
 });
 $('grid').append(el('div', 'rm', 'SSR은 SR을 누르세요 (레일이 같음)'));
 const order = ['len', 'fg', 'bg', 'qty'];
-order.forEach((id, i) => { $(id).oninput = msg; $(id).onkeydown = e => { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); i < 3 ? $(order[i + 1]).focus() : add(); }; });
+order.forEach((id, i) => { $(id).oninput = msg; $(id).onkeydown = e => { if (e.isComposing) return;
+  // 수량에서 Tab: 바로 추가하고 다음 길이로
+  if (e.key === 'Tab' && !e.shiftKey && id === 'qty' && $('qty').value.trim() !== '') { e.preventDefault(); add(); return; }
+  if (e.key !== 'Enter') return; e.preventDefault(); i < 3 ? $(order[i + 1]).focus() : add(); }; });
 $('add').onclick = add;
 $('clr').onclick = () => { if (st.items.length && !confirm('입력한 것을 모두 비울까요?')) return; st.items = []; save(); order.forEach(i => $(i).value = ''); render(); msg(); };
 render(); msg();
   </script>
+  <!-- v11.1 (2026-12-26): 수량에서 Tab → 추가 후 다음 길이 -->
   <!-- v11.0 (2026-12-26): 규격·길이·G·수량 입력 → 원장 개수만 계산. 이전: v10.0=5c4f400, v9.13=58be1d0, v8.1=be824c9 -->
 </body>
 </html>
